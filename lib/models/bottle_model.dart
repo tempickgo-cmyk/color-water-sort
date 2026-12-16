@@ -1,0 +1,77 @@
+import 'package:flutter/material.dart';
+
+class BottleModel {
+  static const int maxCapacity = 4;
+
+  /// 아래층(index 0)부터 위층(index n-1)까지 쌓인 색상 인덱스 리스트
+  final List<int> layers;
+
+  BottleModel({required List<int> layers}) : layers = List<int>.from(layers);
+
+  BottleModel clone() => BottleModel(layers: List<int>.from(layers));
+
+  bool get isEmpty => layers.isEmpty;
+  bool get isFull => layers.length >= maxCapacity;
+  int get emptySpace => maxCapacity - layers.length;
+  int? get topColor => isEmpty ? null : layers.last;
+
+  /// 같은 색으로 4칸이 모두 채워졌는지 확인
+  bool get isCompleted {
+    if (layers.length != maxCapacity) return false;
+    final first = layers.first;
+    return layers.every((c) => c == first);
+  }
+
+  /// 맨 위에서부터 연속된 같은 색깔 물의 개수
+  int get topColorCount {
+    if (isEmpty) return 0;
+    final target = topColor!;
+    int count = 0;
+    for (int i = layers.length - 1; i >= 0; i--) {
+      if (layers[i] == target) {
+        count++;
+      } else {
+        break;
+      }
+    }
+    return count;
+  }
+
+  /// 이 병에서 target 병으로 물을 부을 수 있는지 판정
+  bool canPourInto(BottleModel target) {
+    if (isEmpty) return false;
+    if (target.isFull) return false;
+    if (identical(this, target)) return false;
+    if (target.isEmpty) return true;
+    return topColor == target.topColor;
+  }
+
+  /// 실제 물 이동 실행 및 이동된 칸 수 반환
+  int pourInto(BottleModel target) {
+    if (!canPourInto(target)) return 0;
+    final colorToMove = topColor!;
+    final movableCount = topColorCount;
+    final spaceAvailable = target.emptySpace;
+    final actualMove = movableCount < spaceAvailable ? movableCount : spaceAvailable;
+
+    for (int i = 0; i < actualMove; i++) {
+      layers.removeLast();
+      target.layers.add(colorToMove);
+    }
+    return actualMove;
+  }
+
+  /// 게임 내 물 색상 팔레트 (최대 10색 지원)
+  static const List<Color> colorPalette = [
+    Color(0xFFEF4444), // 0: 루비 레드
+    Color(0xFF3B82F6), // 1: 코발트 블루
+    Color(0xFF10B981), // 2: 에메랄드 그린
+    Color(0xFFF59E0B), // 3: 앰버 옐로우
+    Color(0xFF8B5CF6), // 4: 바이올렛 퍼플
+    Color(0xFFEC4899), // 5: 핫 핑크
+    Color(0xFF06B6D4), // 6: 시안 스카이
+    Color(0xFFF97316), // 7: 탠저린 오렌지
+    Color(0xFF84CC16), // 8: 라임 그린
+    Color(0xFF64748B), // 9: 슬레이트 그레이
+  ];
+}

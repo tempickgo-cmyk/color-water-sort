@@ -1,0 +1,48 @@
+plugins {
+    id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+android {
+    namespace = "com.colorwatersort.color_water_sort"
+    // 최신 AdMob·AndroidX 라이브러리가 요구하는 컴파일 SDK
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId = "com.colorwatersort.color_water_sort"
+        // AdMob 최소 요구 버전은 23. Flutter 기본값(현재 24)이 더 높으면 그 값을 씀
+        minSdk = maxOf(23, flutter.minSdkVersion)
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    buildTypes {
+        release {
+            // 테스트 빌드: 디버그 키로 서명 (스토어 출시 땐 upload-keystore 서명으로 교체)
+            signingConfig = signingConfigs.getByName("debug")
+            // 코드 축소(R8) 때 광고 라이브러리가 쓰는 클래스가 지워져 앱이 꺼지지 않도록 규칙 적용
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter {
+    source = "../.."
+}

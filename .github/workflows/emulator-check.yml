@@ -1,0 +1,57 @@
+name: Emulator launch check
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag of the APK to test
+        required: true
+        default: test-4
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Download APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p '*.apk' -O app.apk
+
+      - name: Install and launch on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r app.apk
+            adb logcat -c
+            adb shell monkey -p com.colorwatersort.color_water_sort -c android.intent.category.LAUNCHER 1
+            sleep 30
+            # 병이 있는 화면 가운데 영역을 여러 번 눌러 선택·물 붓기·효과음 경로를 실행
+            SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
+            for fy in 35 45 55; do for fx in 20 35 50 65 80; do adb shell input tap $((W*fx/100)) $((H*fy/100)); sleep 0.7; done; done
+            sleep 5
+            adb shell pidof com.colorwatersort.color_water_sort || echo "APP NOT RUNNING"
+            adb exec-out screencap -p > screen.png
+            adb logcat -d > logcat.txt
+            grep -n -E "FATAL|AndroidRuntime|E/flutter|Exception|Error" logcat.txt | head -80 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-result
+          path: |
+            logcat.txt
+            screen.png
