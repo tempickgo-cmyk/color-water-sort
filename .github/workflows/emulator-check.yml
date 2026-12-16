@@ -9,7 +9,7 @@ on:
         default: test-4
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   launch:
@@ -33,20 +33,39 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
-          disable-animations: true
+          disable-animations: false
           script: |
             adb install -r app.apk
             adb logcat -c
             adb shell monkey -p com.colorwatersort.color_water_sort -c android.intent.category.LAUNCHER 1
             sleep 30
-            # 병이 있는 화면 가운데 영역을 여러 번 눌러 선택·물 붓기·효과음 경로를 실행
             SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
-            for fy in 35 45 55; do for fx in 20 35 50 65 80; do adb shell input tap $((W*fx/100)) $((H*fy/100)); sleep 0.7; done; done
-            sleep 5
+            adb exec-out screencap -p > shot1_home.png
+            # 로비의 PLAY 버튼
+            adb shell input tap $((W/2)) $((H*71/100)); sleep 8
+            adb exec-out screencap -p > shot2_game.png
+            # 레벨 1: 첫 병을 고르고 오른쪽 끝 빈 병에 붓기
+            adb shell input tap $((W*12/100)) $((H*52/100)); sleep 0.6
+            adb exec-out screencap -p > shot3_selected.png
+            adb shell input tap $((W*88/100)) $((H*52/100)); sleep 0.55
+            adb exec-out screencap -p > shot4_pouring.png
+            sleep 3
+            adb exec-out screencap -p > shot5_after.png
+            # 여러 병을 눌러 선택·붓기·효과음 경로를 더 실행
+            for fx in 31 50 69 88 12 31 69 50; do adb shell input tap $((W*fx/100)) $((H*52/100)); sleep 1.2; done
+            sleep 4
+            adb exec-out screencap -p > shot6_more.png
             adb shell pidof com.colorwatersort.color_water_sort || echo "APP NOT RUNNING"
-            adb exec-out screencap -p > screen.png
             adb logcat -d > logcat.txt
-            grep -n -E "FATAL|AndroidRuntime|E/flutter|Exception|Error" logcat.txt | head -80 || true
+            grep -n -E "FATAL|AndroidRuntime|E/flutter|Exception|Error" logcat.txt | grep -i -E "flutter|colorwatersort|FATAL" | head -80 || true
+
+      - name: Attach screenshots to the release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la *.png logcat.txt || true
+          gh release upload "${{ inputs.tag }}" -R "${{ github.repository }}" shot*.png logcat.txt --clobber || true
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -42,8 +42,7 @@ void main() {
       expect(bottles.length, colors + 2, reason: 'level $level 병 개수');
       // 마지막 두 병은 빈 병, 나머지는 4칸 가득
       expect(bottles.sublist(colors).every((b) => b.isEmpty), isTrue, reason: 'level $level 빈 병');
-      expect(bottles.sublist(0, colors).every((b) => b.layers.length == 4), isTrue,
-          reason: 'level $level 가득 찬 병');
+      expect(bottles.sublist(0, colors).every((b) => b.layers.length == 4), isTrue, reason: 'level $level 가득 찬 병');
       // 색마다 정확히 4칸
       final counts = <int, int>{};
       for (final b in bottles) {

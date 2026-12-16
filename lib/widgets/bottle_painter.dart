@@ -1,25 +1,29 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import '../models/bottle_model.dart';
+import '../models/cosmetics.dart';
 
-/// 병 한 개의 크기 (게임 화면과 애니메이션에서 함께 사용)
-class BottleSize {
-  static const double width = 58; // 입구 테두리 폭
-  static const double bodyWidth = 52;
-  static const double rimHeight = 8;
-  static const double bodyHeight = 156;
-  static const double height = rimHeight + bodyHeight; // 164
-  static const double padding = 4; // 유리 두께 안쪽 여백
-  static const double unitHeight = (bodyHeight - padding * 2) / BottleModel.maxCapacity;
+/// 병 한 개의 크기와 공통 치수 (게임판·애니메이션·상점 미리보기에서 함께 사용)
+class BottleGeom {
+  static const double width = 56;
+  static const double height = 178;
+  static const double rimH = 10; // 입구 테두리 두께
+  static const double glass = 3; // 유리 두께
+  static const double fillTopY = rimH + 18; // 똑바로 섰을 때 4칸 가득 찬 수면 높이
+  static const Size size = Size(width, height);
+  static const Offset center = Offset(width / 2, height / 2);
 }
 
-/// 물층 한 덩어리 (색, 높이 칸 수 - 애니메이션 중에는 소수 가능)
+/// 물층 한 덩어리 (색, 칸 수 - 애니메이션 중에는 소수)
 class WaterSegment {
   final int color;
   final double units;
   const WaterSegment(this.color, this.units);
 }
 
-/// 병 모델을 물층 목록으로 바꾸고, 붓는 중이면 위쪽을 줄이거나 늘립니다.
+/// 병 모델 → 물층 목록. 붓는 중이면 위를 줄이거나(removeTop) 늘림(addUnits)
 List<WaterSegment> segmentsFor(
   BottleModel bottle, {
   double removeTop = 0,
@@ -35,7 +39,7 @@ List<WaterSegment> segmentsFor(
     }
   }
   double remove = removeTop;
-  while (remove > 0 && segs.isNotEmpty) {
+  while (remove > 1e-9 && segs.isNotEmpty) {
     final last = segs.last;
     if (last.units <= remove) {
       remove -= last.units;
@@ -55,130 +59,735 @@ List<WaterSegment> segmentsFor(
   return segs;
 }
 
-class BottlePainter extends CustomPainter {
-  final List<WaterSegment> segments;
-  final bool selected;
-  final bool completed;
+Color waterColor(int index) => BottleModel.colorPalette[index % BottleModel.colorPalette.length];
 
-  BottlePainter({
-    required this.segments,
-    this.selected = false,
-    this.completed = false,
-  });
+Color _shade(Color c, double amount) {
+  // amount > 0 밝게, < 0 어둡게
+  final hsl = HSLColor.fromColor(c);
+  return hsl.withLightness((hsl.lightness + amount).clamp(0.0, 1.0)).toColor();
+}
 
-  static Path bodyPath(Size size) {
-    const left = (BottleSize.width - BottleSize.bodyWidth) / 2;
-    const top = BottleSize.rimHeight;
-    final rect = Rect.fromLTWH(left, top, BottleSize.bodyWidth, BottleSize.bodyHeight);
-    return Path()
-      ..addRRect(RRect.fromRectAndCorners(
-        rect,
-        bottomLeft: const Radius.circular(24),
-        bottomRight: const Radius.circular(24),
-        topLeft: const Radius.circular(3),
-        topRight: const Radius.circular(3),
-      ));
+/// 스킨별 유리병 모양과 액체 계산 (면적 보존 방식)
+///
+/// 액체는 "칸 수 × 한 칸 면적"만큼의 넓이를 병 안쪽 다각형에서 아래부터 채웁니다.
+/// 그래서 병이 기울어져도 수면은 항상 수평이고, 플라스크처럼 폭이 다른 병에서도
+/// 한 칸의 양이 똑같아 보입니다.
+class _SkinShape {
+  final BottleSkin skin;
+  late final Path outer = _bodyPath(skin, 0);
+  late final Path inner = _bodyPath(skin, BottleGeom.glass);
+  late final List<Offset> innerPoly = _sample(inner);
+  late final double unitArea = _areaBelow(innerPoly, BottleGeom.fillTopY) / BottleModel.maxCapacity;
+  final Map<String, List<double>> _uprightCache = {};
+
+  _SkinShape(this.skin);
+
+  /// 입구 테두리 폭
+  double get rimWidth => switch (skin) {
+        BottleSkin.tube => BottleGeom.width,
+        BottleSkin.flask => 36,
+        BottleSkin.diamond => 40,
+      };
+
+  /// 붓는 쪽 입구 끝(병 기준 좌표)
+  Offset lip(bool right) {
+    final half = rimWidth / 2;
+    return Offset(BottleGeom.width / 2 + (right ? half - 1 : -half + 1), 3);
   }
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final borderColor = completed
-        ? Colors.greenAccent
-        : (selected ? Colors.amberAccent : Colors.white54);
-    final body = bodyPath(size);
-
-    // 유리 배경
-    canvas.drawPath(body, Paint()..color = Colors.white.withValues(alpha: 0.08));
-
-    // 물층 (안쪽 영역에 맞춰 잘라서 그림)
-    const left = (BottleSize.width - BottleSize.bodyWidth) / 2;
-    final inner = Rect.fromLTWH(
-      left + BottleSize.padding,
-      BottleSize.rimHeight + BottleSize.padding,
-      BottleSize.bodyWidth - BottleSize.padding * 2,
-      BottleSize.bodyHeight - BottleSize.padding * 2,
-    );
-    final innerPath = Path()
-      ..addRRect(RRect.fromRectAndCorners(
-        inner,
-        bottomLeft: const Radius.circular(20),
-        bottomRight: const Radius.circular(20),
-      ));
-    canvas.save();
-    canvas.clipPath(innerPath);
-    double y = inner.bottom;
-    for (final seg in segments) {
-      final h = seg.units * BottleSize.unitHeight;
-      final color = BottleModel.colorPalette[seg.color % BottleModel.colorPalette.length];
-      final r = Rect.fromLTRB(inner.left, y - h, inner.right, y);
-      canvas.drawRect(r, Paint()..color = color);
-      // 물 표면 살짝 밝게
-      canvas.drawRect(
-        Rect.fromLTRB(inner.left, y - h, inner.right, (y - h) + 3),
-        Paint()..color = Colors.white.withValues(alpha: 0.18),
-      );
-      y -= h;
+  static Path _bodyPath(BottleSkin skin, double i) {
+    const w = BottleGeom.width;
+    const h = BottleGeom.height;
+    const top = BottleGeom.rimH - 1;
+    switch (skin) {
+      case BottleSkin.tube:
+        final left = 4 + i, right = w - 4 - i, bottom = h - 2 - i;
+        final r = (right - left) / 2;
+        return Path()
+          ..moveTo(left, top)
+          ..lineTo(left, bottom - r)
+          ..arcTo(Rect.fromCircle(center: Offset(w / 2, bottom - r), radius: r), math.pi, -math.pi, false)
+          ..lineTo(right, top)
+          ..close();
+      case BottleSkin.flask:
+        final nl = w / 2 - 13 + i, nr = w / 2 + 13 - i;
+        const neckBottom = 66.0;
+        final r = 27.0 - i;
+        final cy = h - 29.0;
+        return Path()
+          ..moveTo(nl, top)
+          ..lineTo(nl, neckBottom)
+          ..cubicTo(nl, neckBottom + 22, w / 2 - r, cy - 30, w / 2 - r, cy)
+          ..arcTo(Rect.fromCircle(center: Offset(w / 2, cy), radius: r), math.pi, -math.pi, false)
+          ..cubicTo(w / 2 + r, cy - 30, nr, neckBottom + 22, nr, neckBottom)
+          ..lineTo(nr, top)
+          ..close();
+      case BottleSkin.diamond:
+        final nl = w / 2 - 15 + i, nr = w / 2 + 15 - i;
+        final l = 3 + i, r = w - 3 - i;
+        const shoulderTop = 30.0, shoulder = 54.0;
+        final lowerStart = h - 44.0;
+        final bottom = h - 2 - i;
+        return Path()
+          ..moveTo(nl, top)
+          ..lineTo(nl, shoulderTop)
+          ..lineTo(l, shoulder + i * 0.4)
+          ..lineTo(l, lowerStart)
+          ..lineTo(w / 2 - 9 + i * 0.4, bottom)
+          ..lineTo(w / 2 + 9 - i * 0.4, bottom)
+          ..lineTo(r, lowerStart)
+          ..lineTo(r, shoulder + i * 0.4)
+          ..lineTo(nr, shoulderTop)
+          ..lineTo(nr, top)
+          ..close();
     }
+  }
+
+  static List<Offset> _sample(Path p) {
+    final pts = <Offset>[];
+    for (final m in p.computeMetrics()) {
+      for (double d = 0; d < m.length; d += 1.5) {
+        pts.add(m.getTangentForOffset(d)!.position);
+      }
+    }
+    return pts;
+  }
+
+  /// 똑바로 선 병의 층 경계 높이 (병 기준 y), 캐시 사용
+  List<double> uprightLevels(List<double> cumulativeUnits) {
+    final key = cumulativeUnits.map((u) => u.toStringAsFixed(3)).join(',');
+    return _uprightCache.putIfAbsent(key, () {
+      if (_uprightCache.length > 400) _uprightCache.clear();
+      return [for (final u in cumulativeUnits) _levelY(innerPoly, u * unitArea)];
+    });
+  }
+
+  static final Map<BottleSkin, _SkinShape> _all = {};
+  static _SkinShape of(BottleSkin s) => _all.putIfAbsent(s, () => _SkinShape(s));
+}
+
+/// y 아래쪽(y 이상) 다각형 넓이
+double _areaBelow(List<Offset> poly, double c) {
+  if (poly.length < 3) return 0;
+  final out = <Offset>[];
+  Offset prev = poly.last;
+  for (final cur in poly) {
+    final curIn = cur.dy >= c, prevIn = prev.dy >= c;
+    if (curIn != prevIn) {
+      final t = (c - prev.dy) / (cur.dy - prev.dy);
+      out.add(Offset(prev.dx + (cur.dx - prev.dx) * t, c));
+    }
+    if (curIn) out.add(cur);
+    prev = cur;
+  }
+  double a = 0;
+  for (int k = 0; k < out.length; k++) {
+    final p = out[k], q = out[(k + 1) % out.length];
+    a += p.dx * q.dy - q.dx * p.dy;
+  }
+  return a.abs() / 2;
+}
+
+/// 아래에서부터 [area] 만큼 채웠을 때의 수면 y
+double _levelY(List<Offset> poly, double area) {
+  double minY = double.infinity, maxY = -double.infinity;
+  for (final p in poly) {
+    if (p.dy < minY) minY = p.dy;
+    if (p.dy > maxY) maxY = p.dy;
+  }
+  if (area <= 0) return maxY;
+  if (area >= _areaBelow(poly, minY)) return minY;
+  double lo = minY, hi = maxY; // lo: 넓이 큼, hi: 넓이 작음
+  for (int k = 0; k < 24; k++) {
+    final mid = (lo + hi) / 2;
+    if (_areaBelow(poly, mid) > area) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return (lo + hi) / 2;
+}
+
+/// 수평선 y 에서 다각형의 좌우 끝
+(double, double)? _chord(List<Offset> poly, double y) {
+  double? lo, hi;
+  Offset prev = poly.last;
+  for (final cur in poly) {
+    if ((cur.dy - y) * (prev.dy - y) <= 0 && cur.dy != prev.dy) {
+      final t = (y - prev.dy) / (cur.dy - prev.dy);
+      final x = prev.dx + (cur.dx - prev.dx) * t;
+      lo = lo == null ? x : math.min(lo, x);
+      hi = hi == null ? x : math.max(hi, x);
+    }
+    prev = cur;
+  }
+  if (lo == null || hi == null) return null;
+  return (lo, hi);
+}
+
+/// 유리병 + 액체 + 코르크를 그리는 렌더러
+class BottleRenderer {
+  /// [topLeft] 병 상자의 왼쪽 위 (캔버스 좌표), [angle] 병 중심 기준 회전(라디안, +는 시계 방향)
+  static void paint(
+    Canvas canvas, {
+    required BottleSkin skin,
+    required Offset topLeft,
+    required List<WaterSegment> segments,
+    double angle = 0,
+    bool selected = false,
+    bool completed = false,
+    double corkT = 0,
+  }) {
+    final shape = _SkinShape.of(skin);
+    final matrix = Matrix4.identity()
+      ..translateByDouble(topLeft.dx + BottleGeom.center.dx, topLeft.dy + BottleGeom.center.dy, 0, 1)
+      ..rotateZ(angle)
+      ..translateByDouble(-BottleGeom.center.dx, -BottleGeom.center.dy, 0, 1);
+
+    // 1) 유리 뒷면 (선택 시 은은한 빛)
+    canvas.save();
+    canvas.transform(matrix.storage);
+    if (selected || completed) {
+      canvas.drawPath(
+        shape.outer,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 7
+          ..color = (selected ? const Color(0xFFFFD54F) : const Color(0xFFFFE08A)).withValues(alpha: 0.45)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+    }
+    final bounds = shape.outer.getBounds();
+    canvas.drawPath(
+      shape.outer,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0.16),
+            Colors.white.withValues(alpha: 0.04),
+            Colors.white.withValues(alpha: 0.03),
+            Colors.white.withValues(alpha: 0.12),
+          ],
+          stops: const [0, 0.35, 0.7, 1],
+        ).createShader(bounds),
+    );
     canvas.restore();
 
-    // 유리 반사광
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(left + 7, BottleSize.rimHeight + 10, 5, BottleSize.bodyHeight * 0.6),
-        const Radius.circular(3),
-      ),
-      Paint()..color = Colors.white.withValues(alpha: 0.14),
+    // 2) 액체 (항상 수평 수면, 캔버스 좌표에서 계산)
+    if (segments.isNotEmpty) {
+      _paintLiquid(canvas, shape, matrix, topLeft, angle, segments);
+    }
+
+    // 3) 유리 앞면: 반사광, 테두리, 입구, 마개
+    canvas.save();
+    canvas.transform(matrix.storage);
+    _paintGlassFront(canvas, shape, selected);
+    if (completed) _paintCork(canvas, shape, corkT);
+    canvas.restore();
+  }
+
+  static void _paintLiquid(
+    Canvas canvas,
+    _SkinShape shape,
+    Matrix4 matrix,
+    Offset topLeft,
+    double angle,
+    List<WaterSegment> segments,
+  ) {
+    final cumulative = <double>[];
+    double sum = 0;
+    for (final s in segments) {
+      sum += s.units;
+      cumulative.add(sum);
+    }
+
+    late final List<Offset> poly;
+    late final Path clip;
+    late final List<double> levels;
+    if (angle == 0) {
+      poly = [for (final p in shape.innerPoly) p + topLeft];
+      clip = shape.inner.shift(topLeft);
+      levels = [for (final y in shape.uprightLevels(cumulative)) y + topLeft.dy];
+    } else {
+      poly = [for (final p in shape.innerPoly) MatrixUtils.transformPoint(matrix, p)];
+      clip = shape.inner.transform(Float64List.fromList(matrix.storage));
+      levels = [for (final u in cumulative) _levelY(poly, u * shape.unitArea)];
+    }
+
+    double minX = double.infinity, maxX = -double.infinity, maxY = -double.infinity;
+    for (final p in poly) {
+      if (p.dx < minX) minX = p.dx;
+      if (p.dx > maxX) maxX = p.dx;
+      if (p.dy > maxY) maxY = p.dy;
+    }
+
+    canvas.save();
+    canvas.clipPath(clip);
+    double prevY = maxY + 2;
+    for (int k = 0; k < segments.length; k++) {
+      final y = levels[k];
+      if (prevY - y < 0.2) continue;
+      final rect = Rect.fromLTRB(minX - 2, y - 0.6, maxX + 2, prevY + 0.6);
+      final c = waterColor(segments[k].color);
+      // 층마다 위는 밝고 아래는 짙은 부드러운 그라데이션
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [_shade(c, 0.10), c, _shade(c, -0.12)],
+            stops: const [0, 0.45, 1],
+          ).createShader(rect),
+      );
+      prevY = y;
+    }
+    // 액체 전체에 좌우 입체감(가운데 밝고 양 끝 어둡게)
+    final liquidRect = Rect.fromLTRB(minX, levels.last, maxX, maxY);
+    if (liquidRect.height > 0.5) {
+      canvas.drawRect(
+        liquidRect,
+        Paint()
+          ..shader = LinearGradient(
+            colors: [
+              Colors.black.withValues(alpha: 0.22),
+              Colors.transparent,
+              Colors.white.withValues(alpha: 0.06),
+              Colors.black.withValues(alpha: 0.25),
+            ],
+            stops: const [0, 0.3, 0.55, 1],
+          ).createShader(liquidRect),
+      );
+    }
+
+    // 맨 위 수면의 입체 타원 (메니스커스)
+    final topY = levels.last;
+    final chord = _chord(poly, topY);
+    if (chord != null) {
+      final (x0, x1) = chord;
+      final wdt = x1 - x0;
+      if (wdt > 6) {
+        final ovalH = math.min(9.0, wdt * 0.24);
+        final oval = Rect.fromCenter(center: Offset((x0 + x1) / 2, topY), width: wdt, height: ovalH);
+        final topColor = waterColor(segments.last.color);
+        canvas.drawOval(
+          oval,
+          Paint()
+            ..shader = RadialGradient(
+              center: const Alignment(-0.3, -0.4),
+              radius: 0.9,
+              colors: [_shade(topColor, 0.28), _shade(topColor, 0.08)],
+            ).createShader(oval),
+        );
+        canvas.drawArc(
+          oval.deflate(1),
+          math.pi * 1.05,
+          math.pi * 0.9,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2
+            ..color = Colors.white.withValues(alpha: 0.55),
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  static void _paintGlassFront(Canvas canvas, _SkinShape shape, bool selected) {
+    final outer = shape.outer;
+    final b = outer.getBounds();
+
+    canvas.save();
+    canvas.clipPath(outer);
+    // 왼쪽 세로 반사광
+    final hl = RRect.fromRectAndRadius(
+      Rect.fromLTWH(b.left + 6, BottleGeom.rimH + 8, 6, b.height * 0.62),
+      const Radius.circular(3),
     );
+    canvas.drawRRect(
+      hl,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.white.withValues(alpha: 0.65), Colors.white.withValues(alpha: 0.0)],
+        ).createShader(hl.outerRect),
+    );
+    // 오른쪽 가는 반사광
+    final hr = Rect.fromLTWH(b.right - 8, BottleGeom.rimH + 14, 2.2, b.height * 0.4);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(hr, const Radius.circular(1)),
+      Paint()..color = Colors.white.withValues(alpha: 0.22),
+    );
+    // 바닥 쪽 반사
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(b.center.dx - 6, b.bottom - 14), width: 10, height: 5),
+      Paint()..color = Colors.white.withValues(alpha: 0.18),
+    );
+    canvas.restore();
+
+    // 다이아몬드 병의 깎인 면
+    if (shape.skin == BottleSkin.diamond) {
+      final facet = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = Colors.white.withValues(alpha: 0.22);
+      const w = BottleGeom.width;
+      const h = BottleGeom.height;
+      canvas.drawLine(const Offset(w / 2, 34), const Offset(w / 2, h - 6), facet);
+      canvas.drawLine(const Offset(14, 54), const Offset(w / 2, 34), facet);
+      canvas.drawLine(const Offset(w - 14, 54), const Offset(w / 2, 34), facet);
+      canvas.drawLine(const Offset(14, h - 44), const Offset(w / 2, h - 6), facet);
+      canvas.drawLine(const Offset(w - 14, h - 44), const Offset(w / 2, h - 6), facet);
+    }
 
     // 유리 테두리
     canvas.drawPath(
-      body,
+      outer,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = (completed || selected) ? 2.5 : 2.0
-        ..color = borderColor,
+        ..strokeWidth = 2
+        ..color = selected ? const Color(0xFFFFE082) : Colors.white.withValues(alpha: 0.6),
     );
 
-    // 입구 테두리
+    // 입체 입구(림)
+    final rw = shape.rimWidth;
+    final rim = RRect.fromRectAndRadius(
+      Rect.fromLTWH((BottleGeom.width - rw) / 2, 0, rw, BottleGeom.rimH + 1),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(
+      rim,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: selected
+              ? const [Color(0xFFFFF8E1), Color(0xFFFFCA28), Color(0xFFB8860B)]
+              : const [Color(0xFFFFFFFF), Color(0xFFCBD5E1), Color(0xFF64748B)],
+        ).createShader(rim.outerRect),
+    );
+    // 입구 안쪽 구멍
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(0, 0, BottleSize.width, BottleSize.rimHeight),
-        const Radius.circular(6),
+        Rect.fromLTWH((BottleGeom.width - rw) / 2 + 4, 2.5, rw - 8, 3.5),
+        const Radius.circular(2),
       ),
-      Paint()..color = selected ? Colors.amberAccent : Colors.white54,
+      Paint()..color = Colors.black.withValues(alpha: 0.35),
     );
   }
 
-  /// 물 표면의 y 위치 (병 위쪽 기준), 물줄기가 떨어지는 지점 계산용
-  static double waterSurfaceY(double units) {
-    return BottleSize.rimHeight +
-        BottleSize.bodyHeight -
-        BottleSize.padding -
-        units * BottleSize.unitHeight;
+  /// 완성된 병의 마개. 다이아몬드 병은 황금 캡, 나머지는 코르크.
+  /// [t] 0→1 동안 위에서 떨어져 '퐁' 하고 튕기며 닫힘
+  static void _paintCork(Canvas canvas, _SkinShape shape, double t) {
+    final e = Curves.elasticOut.transform(t.clamp(0.0, 1.0));
+    final drop = -56.0 * (1 - e);
+    final alpha = (t * 4).clamp(0.0, 1.0);
+    final golden = shape.skin == BottleSkin.diamond;
+    final cw = shape.rimWidth * (golden ? 0.82 : 0.66);
+    final rect = Rect.fromLTWH((BottleGeom.width - cw) / 2, -13 + drop, cw, 17);
+    final rr = RRect.fromRectAndCorners(
+      rect,
+      topLeft: const Radius.circular(5),
+      topRight: const Radius.circular(5),
+      bottomLeft: const Radius.circular(2),
+      bottomRight: const Radius.circular(2),
+    );
+    canvas.save();
+    canvas.drawRRect(
+      rr.shift(const Offset(0, 2)),
+      Paint()..color = Colors.black.withValues(alpha: 0.25 * alpha),
+    );
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..shader = LinearGradient(
+          colors: golden
+              ? const [Color(0xFFB8860B), Color(0xFFFFE082), Color(0xFFFFC107), Color(0xFF8D6E00)]
+              : const [Color(0xFF8B5A2B), Color(0xFFD9A066), Color(0xFFC08552), Color(0xFF7A4A1F)],
+          stops: const [0, 0.35, 0.6, 1],
+        ).createShader(rect)
+        ..color = Colors.white.withValues(alpha: alpha),
+    );
+    if (!golden) {
+      // 코르크 알갱이
+      final dot = Paint()..color = const Color(0xFF6D4321).withValues(alpha: 0.55 * alpha);
+      const spots = [Offset(0.2, 0.3), Offset(0.55, 0.62), Offset(0.78, 0.28), Offset(0.38, 0.8), Offset(0.66, 0.85)];
+      for (final s in spots) {
+        canvas.drawCircle(Offset(rect.left + rect.width * s.dx, rect.top + rect.height * s.dy), 1.1, dot);
+      }
+    } else {
+      canvas.drawRect(
+        Rect.fromLTWH(rect.left + 3, rect.top + 3, rect.width - 6, 2.5),
+        Paint()..color = Colors.white.withValues(alpha: 0.7 * alpha),
+      );
+    }
+    // 윗면 타원
+    canvas.drawOval(
+      Rect.fromLTWH(rect.left + 1, rect.top - 2.5, rect.width - 2, 5),
+      Paint()..color = (golden ? const Color(0xFFFFF3C4) : const Color(0xFFE8BE8A)).withValues(alpha: alpha),
+    );
+    canvas.restore();
   }
 
-  @override
-  bool shouldRepaint(covariant BottlePainter old) => true;
+  /// 붓는 쪽 입구 끝의 캔버스 좌표
+  static Offset lipWorld(BottleSkin skin, Offset topLeft, double angle) {
+    final local = _SkinShape.of(skin).lip(angle >= 0);
+    final r = local - BottleGeom.center;
+    final rotated = Offset(
+      r.dx * math.cos(angle) - r.dy * math.sin(angle),
+      r.dx * math.sin(angle) + r.dy * math.cos(angle),
+    );
+    return topLeft + BottleGeom.center + rotated;
+  }
+
+  /// 기울였을 때 입구 끝이 [lip] 에 오게 하는 병 상자 왼쪽 위 좌표
+  static Offset topLeftForLip(BottleSkin skin, Offset lip, double angle) {
+    final local = _SkinShape.of(skin).lip(angle >= 0);
+    final r = local - BottleGeom.center;
+    final rotated = Offset(
+      r.dx * math.cos(angle) - r.dy * math.sin(angle),
+      r.dx * math.sin(angle) + r.dy * math.cos(angle),
+    );
+    return lip - rotated - BottleGeom.center;
+  }
+
+  /// 똑바로 선 병에서 [units] 칸만큼 찼을 때 수면 y (병 기준)
+  static double surfaceY(BottleSkin skin, double units) {
+    final shape = _SkinShape.of(skin);
+    return _levelY(shape.innerPoly, units * shape.unitArea);
+  }
 }
 
-/// 병 위젯 (고정 크기)
+/// 게임판·상점 미리보기용 병 위젯
 class BottleView extends StatelessWidget {
+  final BottleSkin skin;
   final List<WaterSegment> segments;
   final bool selected;
   final bool completed;
+  final double corkT;
 
   const BottleView({
     super.key,
+    required this.skin,
     required this.segments,
     this.selected = false,
     this.completed = false,
+    this.corkT = 1,
   });
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      size: const Size(BottleSize.width, BottleSize.height),
-      painter: BottlePainter(segments: segments, selected: selected, completed: completed),
+      size: BottleGeom.size,
+      painter: _BottleViewPainter(this),
     );
   }
+}
+
+class _BottleViewPainter extends CustomPainter {
+  final BottleView v;
+  _BottleViewPainter(this.v);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    BottleRenderer.paint(
+      canvas,
+      skin: v.skin,
+      topLeft: Offset.zero,
+      segments: v.segments,
+      selected: v.selected,
+      completed: v.completed,
+      corkT: v.corkT,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BottleViewPainter old) => true;
+}
+
+/// 붓는 중인 병(포물선 이동·60도 기울기)과 물줄기
+class PourPainter extends CustomPainter {
+  final BottleSkin skin;
+  final Offset topLeft;
+  final double angle;
+  final List<WaterSegment> segments;
+  final bool streamOn;
+  final Offset? streamFrom;
+  final double streamToX;
+  final double streamToY;
+  final int streamColor;
+  final double progress; // 붓기 진행 0..1
+
+  PourPainter({
+    required this.skin,
+    required this.topLeft,
+    required this.angle,
+    required this.segments,
+    required this.streamOn,
+    required this.streamFrom,
+    required this.streamToX,
+    required this.streamToY,
+    required this.streamColor,
+    required this.progress,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (streamOn && streamFrom != null) {
+      _paintStream(canvas);
+    }
+    BottleRenderer.paint(
+      canvas,
+      skin: skin,
+      topLeft: topLeft,
+      angle: angle,
+      segments: segments,
+      selected: true,
+    );
+  }
+
+  void _paintStream(Canvas canvas) {
+    final from = streamFrom!;
+    // 처음엔 아래로 자라고, 끝날 땐 위에서부터 끊김
+    final grow = (progress / 0.15).clamp(0.0, 1.0);
+    final cut = ((progress - 0.85) / 0.15).clamp(0.0, 1.0);
+    final end = Offset(streamToX, streamToY);
+    final ctrl = Offset(from.dx + (end.dx - from.dx) * 0.15, from.dy + 6);
+    Offset at(double t) {
+      final a = Offset.lerp(from, ctrl, t)!;
+      final b = Offset.lerp(ctrl, end, t)!;
+      return Offset.lerp(a, b, t)!;
+    }
+
+    final c = waterColor(streamColor);
+    final path = Path();
+    const steps = 18;
+    for (int k = 0; k <= steps; k++) {
+      final t = cut + (grow - cut) * k / steps;
+      final p = at(t);
+      if (k == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    if (grow <= cut) return;
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 7
+        ..color = _shade(c, -0.08),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2
+        ..color = Colors.white.withValues(alpha: 0.35),
+    );
+    // 수면에 닿는 물보라
+    if (grow >= 1 && cut == 0) {
+      final splash = Paint()..color = _shade(c, 0.2).withValues(alpha: 0.8);
+      final wobble = math.sin(progress * 60) * 2;
+      canvas.drawCircle(end.translate(-7 + wobble, -3), 2.6, splash);
+      canvas.drawCircle(end.translate(7 - wobble, -4), 2.2, splash);
+      canvas.drawCircle(end.translate(0, -7 + wobble), 1.6, splash);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant PourPainter old) => true;
+}
+
+/// 병 완성·클리어 때 터지는 반짝이 파티클
+class Particle {
+  final Offset origin;
+  final Offset velocity;
+  final Color color;
+  final double size;
+  final bool star;
+  final double spin;
+  Particle(this.origin, this.velocity, this.color, this.size, this.star, this.spin);
+}
+
+class ParticleBurst {
+  final List<Particle> particles;
+  final Duration start;
+  final Duration life;
+  ParticleBurst(this.particles, this.start, this.life);
+
+  static ParticleBurst around(
+    Offset center,
+    Color baseColor,
+    Duration start, {
+    int count = 26,
+    double speed = 220,
+    Duration life = const Duration(milliseconds: 950),
+    int seed = 0,
+  }) {
+    final r = math.Random(seed);
+    const golds = [Color(0xFFFFE082), Color(0xFFFFD54F), Color(0xFFFFFFFF)];
+    return ParticleBurst([
+      for (int i = 0; i < count; i++)
+        Particle(
+          center,
+          Offset.fromDirection(r.nextDouble() * math.pi * 2, speed * (0.35 + r.nextDouble() * 0.75)) +
+              const Offset(0, -80),
+          i.isEven ? golds[r.nextInt(golds.length)] : _shade(baseColor, 0.15),
+          2 + r.nextDouble() * 3.5,
+          r.nextBool(),
+          r.nextDouble() * 10,
+        ),
+    ], start, life);
+  }
+}
+
+class ParticlePainter extends CustomPainter {
+  final List<ParticleBurst> bursts;
+  final Duration now;
+  ParticlePainter(this.bursts, this.now);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final b in bursts) {
+      final t = (now - b.start).inMicroseconds / b.life.inMicroseconds;
+      if (t < 0 || t > 1) continue;
+      final secs = t * b.life.inMicroseconds / 1e6;
+      for (final p in b.particles) {
+        final pos = p.origin + p.velocity * secs + Offset(0, 320 * secs * secs);
+        final alpha = (1 - t) * (1 - t);
+        final paint = Paint()..color = p.color.withValues(alpha: alpha);
+        if (p.star) {
+          _star(canvas, pos, p.size * 1.4, p.spin * secs, paint);
+        } else {
+          canvas.drawCircle(pos, p.size * (1 - t * 0.4), paint);
+        }
+      }
+    }
+  }
+
+  void _star(Canvas canvas, Offset c, double r, double rot, Paint paint) {
+    final path = Path();
+    for (int k = 0; k < 8; k++) {
+      final rr = k.isEven ? r : r * 0.4;
+      final a = rot + k * math.pi / 4;
+      final p = c + Offset.fromDirection(a, rr);
+      if (k == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant ParticlePainter old) => true;
 }

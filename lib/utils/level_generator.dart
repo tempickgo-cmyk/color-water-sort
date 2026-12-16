@@ -168,14 +168,12 @@ class LevelGenerator {
     return n;
   }
 
-  static int _partialCount(List<List<int>> s) =>
-      s.where((b) => b.isNotEmpty && b.length < _cap).length;
+  static int _partialCount(List<List<int>> s) => s.where((b) => b.isNotEmpty && b.length < _cap).length;
 
   static int _completedCount(List<List<int>> s) =>
       s.where((b) => b.length == _cap && b.every((c) => c == b.first)).length;
 
-  static double _walkValue(List<List<int>> s) =>
-      _mix(s) - 1.5 * _partialCount(s) - 1.0 * _completedCount(s);
+  static double _walkValue(List<List<int>> s) => _mix(s) - 1.5 * _partialCount(s) - 1.0 * _completedCount(s);
 
   static int _shuffleScore(List<List<int>> s) => _mix(s) - 3 * _completedCount(s);
 

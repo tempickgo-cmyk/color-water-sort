@@ -1,688 +1,803 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/bottle_model.dart';
+import '../models/game_data.dart';
 import '../utils/ad_helper.dart';
 import '../utils/level_generator.dart';
-import '../utils/sound_helper.dart';
+import '../utils/sound_manager.dart';
 import '../widgets/bottle_painter.dart';
+import '../widgets/game_ui.dart';
+import '../widgets/theme_background.dart';
 
-class GameScreen extends StatefulWidget {
-  const GameScreen({super.key, this.adsEnabled = true});
-
-  final bool adsEnabled;
-
-  @override
-  State<GameScreen> createState() => _GameScreenState();
-}
-
-/// 물 붓기 애니메이션 한 번에 필요한 정보
-class _PourAnim {
+/// 한 번의 붓기 애니메이션 정보 (보드 좌표)
+class _Pour {
   final int from;
   final int to;
   final int color;
   final int amount;
   final int targetStartUnits;
-  final Offset restCenter; // 원래 자리(살짝 들린 상태)의 병 중심
-  final Offset pourCenter; // 붓는 자리의 병 중심
-  final Offset mouth; // 붓는 동안 병 입구 위치
+  final Offset restTopLeft; // 들어 올린 출발 위치
+  final Offset homeTopLeft; // 돌아갈 자리
+  final Offset pourTopLeft; // 대상 입구 위에서 기울어진 위치
+  final double tilt; // ±60도
   final Offset targetTopLeft;
-  final double angle; // 기울기 (+: 오른쪽, -: 왼쪽)
-
-  _PourAnim({
+  _Pour({
     required this.from,
     required this.to,
     required this.color,
     required this.amount,
     required this.targetStartUnits,
-    required this.restCenter,
-    required this.pourCenter,
-    required this.mouth,
+    required this.restTopLeft,
+    required this.homeTopLeft,
+    required this.pourTopLeft,
+    required this.tilt,
     required this.targetTopLeft,
-    required this.angle,
   });
 }
 
-class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateMixin {
-  // 애니메이션 구간: 0~0.25 이동·기울이기, 0.25~0.75 붓기, 0.75~1 되돌아오기
-  static const double _moveEnd = 0.25;
-  static const double _pourEnd = 0.75;
-  static const double _tiltAngle = 1.15; // 약 66도
+class GameScreen extends StatefulWidget {
+  final bool adsEnabled;
+  const GameScreen({super.key, this.adsEnabled = true});
 
-  int currentLevel = 1;
-  List<BottleModel> bottles = [];
-  int? selectedBottleIndex;
+  @override
+  State<GameScreen> createState() => _GameScreenState();
+}
 
-  // 되돌리기(Undo) 스냅샷 스택
-  final List<List<BottleModel>> _undoHistory = [];
-  int undoLeft = 3;
-  int extraBottlesAdded = 0; // 레벨당 최대 2개까지 광고로 빈 병 추가 가능
+class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
+  // 애니메이션 구간 (0~1)
+  static const double _moveEnd = 0.30;
+  static const double _pourEnd = 0.78;
+  static const double _tiltMax = math.pi / 3; // 60도
+  static const double _lift = 22;
+  static const int _undoPerLevel = 5;
+  static const int _maxExtraBottles = 2;
 
-  BannerAd? _bannerAd;
-  bool _isBannerLoaded = false;
+  // 보드 배치 (논리 좌표, FittedBox 로 화면에 맞춤)
+  static const double _slotW = 82;
+  static const double _slotH = 250;
+  static const double _topMargin = 70;
 
-  // 애니메이션
-  late final AnimationController _pourCtrl;
-  _PourAnim? _pour;
-  bool _pourSoundPlayed = false;
-  bool _loadingLevel = true;
-  bool get _isAnimating => _pour != null || _loadingLevel;
+  final GameData _data = GameData.instance;
+
+  int _level = 1;
+  List<BottleModel> _bottles = [];
+  List<BottleModel> _initial = [];
+  final List<List<BottleModel>> _history = [];
+  int _undoLeft = _undoPerLevel;
+  int _extraAdded = 0;
+  int _moves = 0;
+  int? _selected;
+  bool _loading = true;
+  bool _won = false;
+  int _levelRequest = 0;
 
   final GlobalKey _boardKey = GlobalKey();
   List<GlobalKey> _bottleKeys = [];
 
-  bool _soundOn = SoundHelper.enabled;
+  late final AnimationController _pourCtrl;
+  _Pour? _pour;
+  bool _pourSoundPlayed = false;
+
+  // 코르크·파티클 효과용 시계
+  late final Ticker _fxTicker;
+  final ValueNotifier<Duration> _fxClock = ValueNotifier(Duration.zero);
+  Duration _fxBase = Duration.zero;
+  final Map<int, Duration> _corkStart = {};
+  final List<ParticleBurst> _bursts = [];
+  static const Duration _corkDuration = Duration(milliseconds: 650);
+
+  BannerAd? _banner;
+  bool _bannerLoaded = false;
+
+  bool get _busy => _pour != null || _loading || _won;
 
   @override
   void initState() {
     super.initState();
-    _pourCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000))
+    _pourCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1450))
       ..addListener(_onPourTick)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) _finishPour();
+      ..addStatusListener((s) {
+        if (s == AnimationStatus.completed) _finishPour();
       });
-    _loadProgress();
+    _fxTicker = createTicker(_onFxTick);
     if (widget.adsEnabled) {
-      _initBannerAd();
+      _banner = BannerAd(
+        adUnitId: AdHelper.bannerAdUnitId,
+        size: AdSize.banner,
+        request: const AdRequest(),
+        listener: BannerAdListener(
+          onAdLoaded: (_) {
+            if (mounted) setState(() => _bannerLoaded = true);
+          },
+          onAdFailedToLoad: (ad, _) {
+            ad.dispose();
+            _banner = null;
+          },
+        ),
+      )..load();
       AdHelper.loadInterstitial();
       AdHelper.loadRewarded();
     }
-    SoundHelper.init().then((_) {
-      if (mounted) setState(() => _soundOn = SoundHelper.enabled);
-    });
+    _startLevel(_data.level);
   }
 
   @override
   void dispose() {
     _pourCtrl.dispose();
-    _bannerAd?.dispose();
+    _fxTicker.dispose();
+    _fxClock.dispose();
+    _banner?.dispose();
     super.dispose();
   }
 
-  void _initBannerAd() {
-    _bannerAd = BannerAd(
-      adUnitId: AdHelper.bannerAdUnitId,
-      size: AdSize.banner,
-      request: const AdRequest(),
-      listener: BannerAdListener(
-        onAdLoaded: (_) {
-          if (mounted) setState(() => _isBannerLoaded = true);
-        },
-        onAdFailedToLoad: (ad, _) {
-          ad.dispose();
-          _bannerAd = null;
-        },
-      ),
-    )..load();
-  }
-
-  Future<void> _loadProgress() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedLevel = prefs.getInt('water_sort_level') ?? 1;
-    if (mounted) _startLevel(savedLevel);
-  }
-
-  Future<void> _saveLevel(int level) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('water_sort_level', level);
-  }
-
-  int _levelRequest = 0;
+  // ───────────────────────── 레벨 ─────────────────────────
 
   Future<void> _startLevel(int level) async {
     final request = ++_levelRequest;
     setState(() {
-      currentLevel = level;
-      _loadingLevel = true;
-      selectedBottleIndex = null;
+      _level = level;
+      _loading = true;
+      _won = false;
+      _selected = null;
     });
-    // 판 섞기는 별도 Isolate 에서 계산해 화면이 멈추지 않게 함
     List<BottleModel> generated;
     try {
+      // 판 섞기는 별도 Isolate 에서 계산 (화면 멈춤 방지)
       generated = await compute(LevelGenerator.generateLevel, level);
     } catch (_) {
       generated = LevelGenerator.generateLevel(level);
     }
     if (!mounted || request != _levelRequest) return;
     setState(() {
-      _loadingLevel = false;
-      bottles = generated;
-      selectedBottleIndex = null;
-      _undoHistory.clear();
-      undoLeft = 3;
-      extraBottlesAdded = 0;
-      _syncKeys();
+      _initial = [for (final b in generated) b.clone()];
+      _resetBoard();
+      _loading = false;
     });
   }
 
-  void _syncKeys() {
-    while (_bottleKeys.length < bottles.length) {
-      _bottleKeys.add(GlobalKey());
-    }
-    if (_bottleKeys.length > bottles.length) {
-      _bottleKeys = _bottleKeys.sublist(0, bottles.length);
-    }
+  void _resetBoard() {
+    _bottles = [for (final b in _initial) b.clone()];
+    _history.clear();
+    _undoLeft = _undoPerLevel;
+    _extraAdded = 0;
+    _moves = 0;
+    _selected = null;
+    _corkStart.clear();
+    _bottleKeys = List.generate(_bottles.length, (_) => GlobalKey());
   }
 
-  List<BottleModel> _cloneState() => bottles.map((b) => b.clone()).toList();
-
-  void _toggleSound() {
-    final value = !_soundOn;
-    SoundHelper.setEnabled(value);
-    setState(() => _soundOn = value);
-    if (value) SoundHelper.play(Sfx.select);
-  }
+  // ───────────────────────── 입력 ─────────────────────────
 
   void _onBottleTap(int index) {
-    if (_isAnimating) return; // 애니메이션 중 중복 터치 잠금
-
-    // 1. 아직 선택된 병이 없는 경우 -> 선택
-    if (selectedBottleIndex == null) {
-      if (bottles[index].isEmpty || bottles[index].isCompleted) return;
-      HapticFeedback.selectionClick();
-      SoundHelper.play(Sfx.select);
-      setState(() => selectedBottleIndex = index);
+    if (_busy) return;
+    final tapped = _bottles[index];
+    final sel = _selected;
+    if (sel == null) {
+      if (tapped.isEmpty || tapped.isCompleted) {
+        SoundManager.haptic(HapticKind.light);
+        return;
+      }
+      SoundManager.play(Sfx.select);
+      SoundManager.haptic(HapticKind.select);
+      setState(() => _selected = index);
       return;
     }
-
-    // 2. 같은 병 다시 탭 -> 선택 해제
-    if (selectedBottleIndex == index) {
-      HapticFeedback.selectionClick();
-      setState(() => selectedBottleIndex = null);
+    if (sel == index) {
+      SoundManager.haptic(HapticKind.select);
+      setState(() => _selected = null);
       return;
     }
-
-    // 3. 다른 병 탭 -> 물 붓기 시도
-    final source = bottles[selectedBottleIndex!];
-    final target = bottles[index];
-
-    if (source.canPourInto(target)) {
-      _startPour(selectedBottleIndex!, index);
+    if (_bottles[sel].canPourInto(tapped)) {
+      _beginPour(sel, index);
+      return;
+    }
+    // 못 붓는 병: 그 병을 새로 고를 수 있으면 선택을 옮김
+    SoundManager.haptic(HapticKind.heavy);
+    if (!tapped.isEmpty && !tapped.isCompleted) {
+      SoundManager.play(Sfx.select);
+      setState(() => _selected = index);
     } else {
-      // 부을 수 없는 병이면 새 병을 선택하거나 선택 해제
-      HapticFeedback.heavyImpact();
-      final canSelect = !target.isEmpty && !target.isCompleted;
-      SoundHelper.play(canSelect ? Sfx.select : Sfx.error);
-      setState(() => selectedBottleIndex = canSelect ? index : null);
+      setState(() => _selected = null);
     }
   }
 
-  void _startPour(int from, int to) {
-    final source = bottles[from];
-    final target = bottles[to];
-    final amount = source.topColorCount < target.emptySpace ? source.topColorCount : target.emptySpace;
-    final color = source.topColor!;
+  // ───────────────────────── 붓기 애니메이션 ─────────────────────────
 
+  Offset _slotTopLeft(int i) {
     final boardBox = _boardKey.currentContext?.findRenderObject() as RenderBox?;
-    final fromBox = _bottleKeys[from].currentContext?.findRenderObject() as RenderBox?;
-    final toBox = _bottleKeys[to].currentContext?.findRenderObject() as RenderBox?;
-
-    _undoHistory.add(_cloneState());
-
-    if (boardBox == null || fromBox == null || toBox == null) {
-      // 위치를 못 구하면 애니메이션 없이 바로 이동
-      setState(() {
-        source.pourInto(target);
-        selectedBottleIndex = null;
-      });
-      SoundHelper.play(Sfx.pour);
-      _afterPour(to);
-      return;
+    final box = _bottleKeys[i].currentContext?.findRenderObject() as RenderBox?;
+    if (boardBox != null && box != null && box.attached) {
+      return box.localToGlobal(Offset.zero, ancestor: boardBox);
     }
+    return _layoutSlot(i, _bottles.length);
+  }
 
-    final fromTopLeft = fromBox.localToGlobal(Offset.zero, ancestor: boardBox);
-    final toTopLeft = toBox.localToGlobal(Offset.zero, ancestor: boardBox);
-    final angle = toTopLeft.dx >= fromTopLeft.dx ? _tiltAngle : -_tiltAngle;
+  /// GlobalKey 가 아직 없을 때를 위한 계산 위치
+  static Offset _layoutSlot(int i, int n) {
+    final perRow = _perRow(n);
+    final row = i ~/ perRow;
+    final col = i % perRow;
+    final inRow = row == 0 ? math.min(perRow, n) : n - perRow;
+    final width = perRow * _slotW;
+    final x = (width - inRow * _slotW) / 2 + col * _slotW + (_slotW - BottleGeom.width) / 2;
+    return Offset(x, _topMargin + row * _slotH);
+  }
 
-    const half = BottleSize.height / 2;
-    final restCenter = fromTopLeft + const Offset(BottleSize.width / 2, half);
-    final mouth = toTopLeft + const Offset(BottleSize.width / 2, -14);
-    // 회전 후 병 입구가 mouth 에 오도록 병 중심 위치 계산
-    final mouthVector = Offset(half * math.sin(angle), -half * math.cos(angle));
-    final pourCenter = mouth - mouthVector;
+  static int _perRow(int n) => n <= 5 ? n : (n + 1) ~/ 2;
+  static Size _boardSize(int n) {
+    final rows = n <= 5 ? 1 : 2;
+    return Size(_perRow(n) * _slotW, _topMargin + rows * _slotH - 40);
+  }
 
+  void _beginPour(int from, int to) {
+    final src = _bottles[from];
+    final dst = _bottles[to];
+    final amount = math.min(src.topColorCount, dst.emptySpace);
+    final home = _slotTopLeft(from);
+    final rest = home.translate(0, -_lift);
+    final target = _slotTopLeft(to);
+    final board = _boardSize(_bottles.length);
+
+    // 대상 쪽으로 기울이되, 병 몸통이 화면 밖으로 너무 나가면 반대로 기울임
+    double dir = target.dx >= home.dx ? 1 : -1;
+    if (dir > 0 && target.dx < 110) dir = -1;
+    if (dir < 0 && target.dx > board.width - 110 - BottleGeom.width) dir = 1;
+    final tilt = dir * _tiltMax;
+    final mouth = target + Offset(BottleGeom.width / 2 - dir * 4, -6);
+    final pourTopLeft = BottleRenderer.topLeftForLip(_data.skin, mouth, tilt);
+
+    _history.add([for (final b in _bottles) b.clone()]);
+    _pourSoundPlayed = false;
     setState(() {
-      _pour = _PourAnim(
+      _selected = null;
+      _pour = _Pour(
         from: from,
         to: to,
-        color: color,
+        color: src.topColor!,
         amount: amount,
-        targetStartUnits: target.layers.length,
-        restCenter: restCenter,
-        pourCenter: pourCenter,
-        mouth: mouth,
-        targetTopLeft: toTopLeft,
-        angle: angle,
+        targetStartUnits: dst.layers.length,
+        restTopLeft: rest,
+        homeTopLeft: home,
+        pourTopLeft: pourTopLeft,
+        tilt: tilt,
+        targetTopLeft: target,
       );
-      _pourSoundPlayed = false;
     });
     _pourCtrl.forward(from: 0);
   }
 
   void _onPourTick() {
-    if (_pour == null) return;
-    if (!_pourSoundPlayed && _pourCtrl.value >= _moveEnd) {
+    if (_pour != null && !_pourSoundPlayed && _pourCtrl.value >= _moveEnd) {
       _pourSoundPlayed = true;
-      SoundHelper.play(Sfx.pour);
-      HapticFeedback.lightImpact();
+      SoundManager.play(Sfx.pour);
+      SoundManager.haptic(HapticKind.light);
     }
+  }
+
+  /// 붓기 진행 정도 0..1 (물이 옮겨진 비율)
+  double get _pourProgress => ((_pourCtrl.value - _moveEnd) / (_pourEnd - _moveEnd)).clamp(0.0, 1.0);
+
+  /// 현재 프레임의 떠 있는 병 위치와 각도
+  (Offset, double) _floatingPose(_Pour p) {
+    final v = _pourCtrl.value;
+    if (v <= _moveEnd) {
+      final e = Curves.easeInOutCubic.transform(v / _moveEnd);
+      final dist = (p.pourTopLeft - p.restTopLeft).distance;
+      final arc = math.sin(math.pi * e) * (46 + dist * 0.14); // 포물선 높이
+      final pos = Offset.lerp(p.restTopLeft, p.pourTopLeft, e)!.translate(0, -arc);
+      final angle = p.tilt * Curves.easeInQuad.transform(e);
+      return (pos, angle);
+    }
+    if (v <= _pourEnd) {
+      // 비워질수록 조금 더 기울임 (60도 → 66도)
+      final extra = 1 + 0.1 * _pourProgress;
+      final angle = p.tilt * extra;
+      final mouth = BottleRenderer.lipWorld(_data.skin, p.pourTopLeft, p.tilt);
+      return (BottleRenderer.topLeftForLip(_data.skin, mouth, angle), angle);
+    }
+    final e = Curves.easeInOutCubic.transform((v - _pourEnd) / (1 - _pourEnd));
+    final mouth = BottleRenderer.lipWorld(_data.skin, p.pourTopLeft, p.tilt);
+    final start = BottleRenderer.topLeftForLip(_data.skin, mouth, p.tilt * 1.1);
+    final arc = math.sin(math.pi * e) * 30;
+    final pos = Offset.lerp(start, p.homeTopLeft, e)!.translate(0, -arc);
+    return (pos, p.tilt * 1.1 * (1 - e));
   }
 
   void _finishPour() {
-    final pour = _pour;
-    if (pour == null) return;
-    setState(() {
-      bottles[pour.from].pourInto(bottles[pour.to]);
-      _pour = null;
-      selectedBottleIndex = null;
-    });
-    _afterPour(pour.to);
-  }
+    final p = _pour;
+    if (p == null) return;
+    final target = _bottles[p.to];
+    _bottles[p.from].pourInto(target);
+    _moves++;
+    setState(() => _pour = null);
+    _pourCtrl.reset();
 
-  void _afterPour(int targetIndex) {
-    final isWin = bottles.every((b) => b.isEmpty || b.isCompleted);
-    if (isWin) {
-      _showWin();
-    } else if (bottles[targetIndex].isCompleted) {
-      HapticFeedback.mediumImpact();
-      SoundHelper.play(Sfx.complete);
+    if (target.isCompleted) {
+      SoundManager.play(Sfx.corkPop);
+      SoundManager.haptic(HapticKind.medium);
+      final now = _fxClock.value;
+      _corkStart[p.to] = now;
+      final mouth = _slotTopLeft(p.to) + const Offset(BottleGeom.width / 2, 4);
+      _bursts.add(ParticleBurst.around(mouth, waterColor(target.topColor!), now + const Duration(milliseconds: 180),
+          seed: _moves * 31 + p.to));
+      _startFx();
+    }
+    if (_bottles.every((b) => b.isEmpty || b.isCompleted)) {
+      _onWin();
     }
   }
 
-  void _showWin() {
-    HapticFeedback.mediumImpact();
-    SoundHelper.play(Sfx.clear);
-    final clearedLevel = currentLevel;
-    final nextLevel = clearedLevel + 1;
-    _saveLevel(nextLevel);
+  // ───────────────────────── 효과 시계 ─────────────────────────
 
-    showDialog(
+  void _startFx() {
+    if (!_fxTicker.isActive) {
+      _fxBase = _fxClock.value;
+      _fxTicker.start();
+    }
+  }
+
+  void _onFxTick(Duration elapsed) {
+    final now = _fxBase + elapsed;
+    _fxClock.value = now;
+    _bursts.removeWhere((b) => now - b.start > b.life);
+    final corksRunning = _corkStart.values.any((s) => now - s < _corkDuration);
+    if (_bursts.isEmpty && !corksRunning) _fxTicker.stop();
+  }
+
+  double _corkT(int i) {
+    final s = _corkStart[i];
+    if (s == null) return 1;
+    return ((_fxClock.value - s).inMicroseconds / _corkDuration.inMicroseconds).clamp(0.0, 1.0);
+  }
+
+  // ───────────────────────── 승리 ─────────────────────────
+
+  int get _reward => 20 + (_level ~/ 5) * 5;
+
+  Future<void> _onWin() async {
+    setState(() => _won = true);
+    final cleared = _level;
+    final reward = _reward;
+    _data.addCoins(reward);
+    _data.setLevel(cleared + 1);
+
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    if (!mounted) return;
+    SoundManager.play(Sfx.win);
+    SoundManager.haptic(HapticKind.heavy);
+    // 화면 전체 꽃가루
+    final size = _boardSize(_bottles.length);
+    final now = _fxClock.value;
+    final r = math.Random(cleared);
+    for (int k = 0; k < 6; k++) {
+      _bursts.add(ParticleBurst.around(
+        Offset(size.width * (0.1 + 0.8 * r.nextDouble()), size.height * (0.15 + 0.4 * r.nextDouble())),
+        waterColor(r.nextInt(BottleModel.colorPalette.length)),
+        now + Duration(milliseconds: k * 140),
+        count: 34,
+        speed: 300,
+        life: const Duration(milliseconds: 1500),
+        seed: cleared * 7 + k,
+      ));
+    }
+    _startFx();
+
+    final tripled = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
-        title: Text('🎉 레벨 $clearedLevel 클리어!',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-        content: const Text('완벽하게 색깔을 분류했습니다!\n다음 단계로 도전할까요?',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white70)),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          FilledButton.icon(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              // 3스테이지마다 전면 광고 노출
-              if (widget.adsEnabled && clearedLevel % 3 == 0) {
-                AdHelper.showInterstitial(onClosed: () {
-                  if (mounted) _startLevel(nextLevel);
-                });
-              } else {
-                _startLevel(nextLevel);
-              }
-            },
-            icon: const Icon(Icons.arrow_forward),
-            label: Text('레벨 $nextLevel 시작하기'),
-          ),
-        ],
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 420),
+      pageBuilder: (_, __, ___) => _ClearDialog(level: cleared, reward: reward, moves: _moves),
+      transitionBuilder: (_, anim, __, child) => ScaleTransition(
+        scale: CurvedAnimation(parent: anim, curve: Curves.elasticOut),
+        child: FadeTransition(opacity: anim, child: child),
       ),
     );
-  }
-
-  void _showSnack(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-  }
+    if (tripled == true) {
+      _data.addCoins(reward * 2);
+    }
 
-  // 되돌리기(Undo) 버튼 처리
-  void _handleUndo() {
-    if (_isAnimating || _undoHistory.isEmpty) return;
+    void next() {
+      if (mounted) _startLevel(cleared + 1);
+    }
 
-    if (undoLeft > 0) {
-      setState(() {
-        bottles = _undoHistory.removeLast();
-        selectedBottleIndex = null;
-        undoLeft--;
-        _syncKeys();
-      });
+    if (widget.adsEnabled && cleared % 3 == 0) {
+      AdHelper.showInterstitial(onClosed: next);
     } else {
-      AdHelper.showRewarded(
-        context,
-        onRewardEarned: () {
-          if (!mounted) return;
-          setState(() => undoLeft = 3);
-          _showSnack('↩️ 되돌리기 횟수 3회가 충전되었습니다!');
-        },
-      );
+      next();
     }
   }
 
-  // 보상형 광고: 빈 병 1개 추가
-  void _handleAddExtraBottle() {
-    if (_isAnimating) return;
-    if (extraBottlesAdded >= 2) {
-      _showSnack('보조 병은 스테이지당 최대 2개까지 추가할 수 있습니다.');
+  // ───────────────────────── 아이템 ─────────────────────────
+
+  void _undo() {
+    if (_busy) return;
+    if (_history.isEmpty) {
+      SoundManager.haptic(HapticKind.heavy);
+      _toast('되돌릴 이동이 없어요.');
       return;
     }
-
-    AdHelper.showRewarded(
-      context,
-      onRewardEarned: () {
+    if (_undoLeft <= 0) {
+      AdHelper.showRewarded(context, onRewardEarned: () {
         if (!mounted) return;
-        setState(() {
-          bottles.add(BottleModel(layers: []));
-          // 되돌리기 기록에도 빈 병을 넣어 두어야 되돌려도 추가한 병이 사라지지 않음
-          for (final snapshot in _undoHistory) {
-            snapshot.add(BottleModel(layers: []));
-          }
-          extraBottlesAdded++;
-          selectedBottleIndex = null;
-          _syncKeys();
-        });
-      },
-    );
+        setState(() => _undoLeft = _undoPerLevel);
+        _toast('되돌리기 $_undoPerLevel회 충전!');
+      });
+      return;
+    }
+    SoundManager.play(Sfx.select);
+    SoundManager.haptic(HapticKind.light);
+    setState(() {
+      _bottles = _history.removeLast();
+      _undoLeft--;
+      _selected = null;
+      _corkStart.removeWhere((i, _) => i >= _bottles.length || !_bottles[i].isCompleted);
+    });
   }
 
-  // 보상형 광고: 스테이지 건너뛰기
-  void _handleSkipLevel() {
-    if (_isAnimating) return;
-    AdHelper.showRewarded(
-      context,
-      onRewardEarned: () {
-        if (!mounted) return;
-        final nextLevel = currentLevel + 1;
-        _saveLevel(nextLevel);
-        _startLevel(nextLevel);
-      },
-    );
+  void _addBottle() {
+    if (_busy) return;
+    if (_extraAdded >= _maxExtraBottles) {
+      _toast('빈 병은 한 판에 $_maxExtraBottles개까지 추가할 수 있어요.');
+      return;
+    }
+    AdHelper.showRewarded(context, onRewardEarned: () {
+      if (!mounted) return;
+      setState(() {
+        _extraAdded++;
+        _bottles.add(BottleModel(layers: []));
+        for (final snap in _history) {
+          snap.add(BottleModel(layers: []));
+        }
+        _bottleKeys.add(GlobalKey());
+        _selected = null;
+      });
+      SoundManager.play(Sfx.corkPop);
+      _toast('빈 병이 하나 생겼어요!');
+    });
   }
+
+  void _restart() {
+    if (_busy) return;
+    SoundManager.haptic(HapticKind.medium);
+    setState(_resetBoard);
+  }
+
+  void _toast(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(milliseconds: 1600)));
+  }
+
+  // ───────────────────────── 화면 ─────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    _syncKeys();
-    return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1E293B),
-        title: Text('🧪 LEVEL $currentLevel',
-            style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2)),
-        centerTitle: true,
-        leading: IconButton(
-          onPressed: _isAnimating ? null : () => _startLevel(currentLevel),
-          icon: const Icon(Icons.refresh),
-          tooltip: '현재 레벨 처음부터 다시하기',
-        ),
-        actions: [
-          IconButton(
-            onPressed: _toggleSound,
-            icon: Icon(_soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded),
-            tooltip: _soundOn ? '효과음 끄기' : '효과음 켜기',
-          ),
-          TextButton.icon(
-            onPressed: _isAnimating ? null : _handleSkipLevel,
-            icon: const Icon(Icons.skip_next, color: Colors.amber),
-            label: const Text('건너뛰기', style: TextStyle(color: Colors.amber, fontSize: 12)),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 16),
-            // 상단 아이템(광고 수익화) 바
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildItemButton(
-                      icon: Icons.undo,
-                      label: undoLeft > 0 ? '되돌리기 ($undoLeft)' : '🎬 되돌리기 충전',
-                      color: Colors.blueGrey.shade700,
-                      onTap: _isAnimating ? null : _handleUndo,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildItemButton(
-                      icon: Icons.add_box_outlined,
-                      label: '🎬 빈 병 +1 ($extraBottlesAdded/2)',
-                      color: Colors.indigo.shade600,
-                      onTap: _isAnimating ? null : _handleAddExtraBottle,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            // 중앙 시험관 그리드 영역 + 물 붓기 애니메이션 레이어
-            Expanded(
-              child: Stack(
-                key: _boardKey,
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: AbsorbPointer(
-                      absorbing: _isAnimating,
-                      child: Center(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-                          child: _loadingLevel
-                              ? const Padding(
-                                  padding: EdgeInsets.all(40),
-                                  child: CircularProgressIndicator(),
-                                )
-                              : AnimatedBuilder(
-                                  animation: _pourCtrl,
-                                  builder: (context, _) => _buildBottleGrid(),
-                                ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_pour != null)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: AnimatedBuilder(
-                          animation: _pourCtrl,
-                          builder: (context, _) => _buildPourLayer(_pour!),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: _isBannerLoaded && _bannerAd != null
-          ? SafeArea(
-              child: SizedBox(
-                height: _bannerAd!.size.height.toDouble(),
-                width: _bannerAd!.size.width.toDouble(),
-                child: AdWidget(ad: _bannerAd!),
-              ),
-            )
-          : Container(
-              height: 50,
-              color: const Color(0xFF1E293B),
-              alignment: Alignment.center,
-              child: const Text('AdMob 배너 광고 영역', style: TextStyle(color: Colors.white38, fontSize: 12)),
-            ),
-    );
-  }
-
-  double get _pourProgress {
-    final t = _pourCtrl.value;
-    if (t <= _moveEnd) return 0;
-    if (t >= _pourEnd) return 1;
-    return (t - _moveEnd) / (_pourEnd - _moveEnd);
-  }
-
-  Widget _buildBottleGrid() {
-    final pour = _pour;
-    final progress = pour == null ? 0.0 : _pourProgress;
-    return Wrap(
-      spacing: 18,
-      runSpacing: 26,
-      alignment: WrapAlignment.center,
-      children: List.generate(bottles.length, (index) {
-        final bottle = bottles[index];
-        final isSelected = selectedBottleIndex == index;
-        final isFlyingSource = pour != null && pour.from == index;
-
-        List<WaterSegment> segments;
-        if (pour != null && pour.to == index) {
-          segments = segmentsFor(bottle, addColor: pour.color, addUnits: pour.amount * progress);
-        } else {
-          segments = segmentsFor(bottle);
-        }
-
-        return GestureDetector(
-          onTap: () => _onBottleTap(index),
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            transform: Matrix4.translationValues(0, isSelected ? -18 : 0, 0),
+    return ListenableBuilder(
+      listenable: _data,
+      builder: (context, _) => Scaffold(
+        body: ThemeBackground(
+          theme: _data.theme,
+          child: SafeArea(
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Opacity(
-                  opacity: isFlyingSource ? 0 : 1,
-                  child: BottleView(
-                    key: _bottleKeys[index],
-                    segments: segments,
-                    selected: isSelected,
-                    completed: bottle.isCompleted,
+                _hud(),
+                Expanded(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Center(child: FittedBox(child: _board())),
+                        ),
+                ),
+                _itemBar(),
+                const SizedBox(height: 8),
+                if (widget.adsEnabled)
+                  SizedBox(
+                    height: 50,
+                    child: _bannerLoaded && _banner != null ? AdWidget(ad: _banner!) : null,
                   ),
-                ),
-                const SizedBox(height: 4),
-                // 완성 체크 표시
-                SizedBox(
-                  height: 18,
-                  child: bottle.isCompleted
-                      ? const Icon(Icons.check_circle, color: Colors.greenAccent, size: 16)
-                      : null,
-                ),
               ],
             ),
           ),
-        );
-      }),
+        ),
+      ),
     );
   }
 
-  Widget _buildPourLayer(_PourAnim pour) {
-    final t = _pourCtrl.value;
-    Offset center;
-    double angle;
-    if (t < _moveEnd) {
-      final e = Curves.easeInOut.transform(t / _moveEnd);
-      center = Offset.lerp(pour.restCenter, pour.pourCenter, e)!;
-      angle = pour.angle * e;
-    } else if (t < _pourEnd) {
-      center = pour.pourCenter;
-      angle = pour.angle;
-    } else {
-      final e = Curves.easeInOut.transform((t - _pourEnd) / (1 - _pourEnd));
-      center = Offset.lerp(pour.pourCenter, pour.restCenter, e)!;
-      angle = pour.angle * (1 - e);
-    }
-    final progress = _pourProgress;
-    final source = bottles[pour.from];
-    final streamOn = t >= _moveEnd && t < _pourEnd;
-
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        if (streamOn)
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _StreamPainter(
-                from: pour.mouth,
-                toY: pour.targetTopLeft.dy +
-                    BottlePainter.waterSurfaceY(pour.targetStartUnits + pour.amount * progress),
-                color: BottleModel.colorPalette[pour.color % BottleModel.colorPalette.length],
-                progress: progress,
+  Widget _hud() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Row(
+        children: [
+          RoundIconButton(
+            icon: Icons.home_rounded,
+            tooltip: '로비로',
+            onTap: _pour != null ? null : () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                children: [
+                  Text('LEVEL $_level',
+                      key: const ValueKey('game_level'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.5,
+                        shadows: [Shadow(color: Color(0x88000000), offset: Offset(0, 2), blurRadius: 4)],
+                      )),
+                  Text('이동 $_moves',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+                ],
               ),
             ),
           ),
-        Positioned(
-          left: center.dx - BottleSize.width / 2,
-          top: center.dy - BottleSize.height / 2,
-          child: Transform.rotate(
-            angle: angle,
-            child: BottleView(
-              segments: segmentsFor(source, removeTop: pour.amount * progress),
-              selected: true,
-            ),
+          const SizedBox(width: 10),
+          CoinPill(coins: _data.coins),
+          const SizedBox(width: 8),
+          RoundIconButton(
+            icon: _data.soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+            tooltip: '효과음 켜기/끄기',
+            color: _data.soundOn ? const Color(0xFF334155) : const Color(0xFF7F1D1D),
+            onTap: () => _data.setSound(!_data.soundOn),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildItemButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback? onTap,
-  }) {
-    return ElevatedButton.icon(
-      onPressed: onTap,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: color,
-        foregroundColor: Colors.white,
-        disabledBackgroundColor: color.withValues(alpha: 0.5),
-        disabledForegroundColor: Colors.white60,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  Widget _itemBar() {
+    final noUndo = _undoLeft <= 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          RoundIconButton(
+            key: const ValueKey('undo_button'),
+            icon: noUndo ? Icons.smart_display_rounded : Icons.undo_rounded,
+            label: noUndo ? '광고로 충전' : '되돌리기',
+            badge: noUndo ? 'AD' : '$_undoLeft',
+            color: const Color(0xFF2563EB),
+            onTap: _undo,
+          ),
+          RoundIconButton(
+            key: const ValueKey('add_bottle_button'),
+            icon: Icons.add_rounded,
+            label: '빈 병 +1',
+            badge: _extraAdded >= _maxExtraBottles ? null : 'AD',
+            color: const Color(0xFF0D9488),
+            onTap: _addBottle,
+          ),
+          RoundIconButton(
+            key: const ValueKey('restart_button'),
+            icon: Icons.refresh_rounded,
+            label: '다시 시작',
+            color: const Color(0xFF9333EA),
+            onTap: _restart,
+          ),
+        ],
       ),
-      icon: Icon(icon, size: 18),
-      // 화면이 좁은 폰에서도 글자가 넘치지 않도록 필요하면 살짝 줄임
-      label: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+    );
+  }
+
+  Widget _board() {
+    final n = _bottles.length;
+    final size = _boardSize(n);
+    final skin = _data.skin;
+    return AbsorbPointer(
+      absorbing: _busy,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_pourCtrl, _fxClock]),
+        builder: (context, _) {
+          final p = _pour;
+          final progress = _pourProgress;
+          return SizedBox(
+            key: _boardKey,
+            width: size.width,
+            height: size.height,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (int i = 0; i < n; i++) _bottleSlot(i, p, progress),
+                // 날아다니는 병 + 물줄기
+                if (p != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Builder(builder: (context) {
+                        final (pos, angle) = _floatingPose(p);
+                        final pouring = _pourCtrl.value > _moveEnd && _pourCtrl.value < _pourEnd + 0.02;
+                        final targetUnits = p.targetStartUnits + p.amount * progress;
+                        return CustomPaint(
+                          key: const ValueKey('pour_overlay'),
+                          painter: PourPainter(
+                            skin: skin,
+                            topLeft: pos,
+                            angle: angle,
+                            segments: segmentsFor(
+                              _bottles[p.from],
+                              removeTop: p.amount * progress,
+                            ),
+                            streamOn: pouring,
+                            streamFrom: BottleRenderer.lipWorld(skin, pos, angle),
+                            streamToX: p.targetTopLeft.dx + BottleGeom.width / 2,
+                            streamToY: p.targetTopLeft.dy + BottleRenderer.surfaceY(skin, targetUnits),
+                            streamColor: p.color,
+                            progress: progress,
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                // 반짝이 파티클
+                if (_bursts.isNotEmpty)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(painter: ParticlePainter(List.of(_bursts), _fxClock.value)),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _bottleSlot(int i, _Pour? p, double progress) {
+    final pos = _layoutSlot(i, _bottles.length);
+    final bottle = _bottles[i];
+    final isSource = p != null && p.from == i;
+    List<WaterSegment> segments;
+    if (p != null && p.to == i) {
+      segments = segmentsFor(bottle, addColor: p.color, addUnits: p.amount * progress);
+    } else {
+      segments = segmentsFor(bottle);
+    }
+    final selected = _selected == i;
+    return Positioned(
+      left: pos.dx - 12,
+      top: pos.dy - 30,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _onBottleTap(i),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 30, 12, 10),
+          child: SizedBox(
+            key: _bottleKeys[i],
+            width: BottleGeom.width,
+            height: BottleGeom.height,
+            child: isSource
+                ? null
+                : TweenAnimationBuilder<double>(
+                    tween: Tween(end: selected ? -_lift : 0),
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutBack,
+                    builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
+                    child: BottleView(
+                      key: ValueKey('bottle_$i'),
+                      skin: _data.skin,
+                      segments: segments,
+                      selected: selected,
+                      completed: bottle.isCompleted,
+                      corkT: _corkT(i),
+                    ),
+                  ),
+          ),
+        ),
       ),
     );
   }
 }
 
-/// 병 입구에서 아래 병의 물 표면까지 떨어지는 물줄기
-class _StreamPainter extends CustomPainter {
-  final Offset from;
-  final double toY;
-  final Color color;
-  final double progress;
-
-  _StreamPainter({required this.from, required this.toY, required this.color, required this.progress});
+/// 스테이지 클리어 팝업
+class _ClearDialog extends StatelessWidget {
+  final int level;
+  final int reward;
+  final int moves;
+  const _ClearDialog({required this.level, required this.reward, required this.moves});
 
   @override
-  void paint(Canvas canvas, Size size) {
-    // 처음엔 물줄기가 아래로 자라고, 끝날 땐 위에서부터 끊기는 느낌
-    final grow = (progress / 0.12).clamp(0.0, 1.0);
-    final shrink = ((progress - 0.88) / 0.12).clamp(0.0, 1.0);
-    final top = from.dy + (toY - from.dy) * shrink;
-    final bottom = from.dy + (toY - from.dy) * grow;
-    if (bottom <= top) return;
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 6
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(from.dx, top), Offset(from.dx, bottom), paint);
-    // 물이 닿는 곳에 작은 물보라
-    if (grow >= 1 && shrink == 0) {
-      final splash = Paint()..color = color.withValues(alpha: 0.6);
-      canvas.drawCircle(Offset(from.dx - 6, toY - 2), 2.5, splash);
-      canvas.drawCircle(Offset(from.dx + 6, toY - 3), 2, splash);
-    }
+  Widget build(BuildContext context) {
+    final data = GameData.instance;
+    return Center(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: GlassPanel(
+            color: data.theme.panel,
+            padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 38),
+                    Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 54),
+                    Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 38),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                ShaderMask(
+                  shaderCallback: (r) =>
+                      const LinearGradient(colors: [Color(0xFFFFF59D), Color(0xFFFFB300)]).createShader(r),
+                  child: const Text('CLEAR!',
+                      style:
+                          TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 3)),
+                ),
+                const SizedBox(height: 4),
+                Text('레벨 $level 완료 · $moves번 이동',
+                    style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CoinIcon(size: 30),
+                      const SizedBox(width: 8),
+                      Text('+$reward',
+                          style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Button3D(
+                  key: const ValueKey('triple_button'),
+                  onTap: () => AdHelper.showRewarded(
+                    context,
+                    onRewardEarned: () {
+                      if (context.mounted) Navigator.of(context).pop(true);
+                    },
+                  ),
+                  color: const Color(0xFFF59E0B),
+                  shadowColor: const Color(0xFFB45309),
+                  height: 54,
+                  width: double.infinity,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.smart_display_rounded, color: Colors.white),
+                        const SizedBox(width: 6),
+                        Text('광고 보고 코인 3배 (+${reward * 3})',
+                            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Button3D(
+                  key: const ValueKey('next_button'),
+                  onTap: () => Navigator.of(context).pop(false),
+                  color: const Color(0xFF22C55E),
+                  shadowColor: const Color(0xFF15803D),
+                  height: 54,
+                  width: double.infinity,
+                  child: const Text('다음 레벨',
+                      style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant _StreamPainter old) => true;
 }

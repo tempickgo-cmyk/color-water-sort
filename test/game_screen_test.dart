@@ -1,33 +1,51 @@
-import 'package:color_water_sort/screens/game_screen.dart';
+import 'package:color_water_sort/main.dart';
+import 'package:color_water_sort/models/cosmetics.dart';
+import 'package:color_water_sort/models/game_data.dart';
 import 'package:color_water_sort/utils/level_generator.dart';
-import 'package:color_water_sort/utils/sound_helper.dart';
+import 'package:color_water_sort/utils/sound_manager.dart';
 import 'package:color_water_sort/widgets/bottle_painter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+Future<void> _settle(WidgetTester tester, {int frames = 10, int ms = 100}) async {
+  for (int i = 0; i < frames; i++) {
+    await tester.pump(Duration(milliseconds: ms));
+  }
+}
+
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues({'water_sort_level': 1});
-    SoundHelper.skipPlugin = true;
+    SharedPreferences.setMockInitialValues({});
+    SoundManager.skipPlugin = true;
+    GameData.instance.resetForTest();
   });
 
-  testWidgets('물 붓기 애니메이션이 재생되고 끝나면 물이 옮겨짐', (tester) async {
+  void phone(WidgetTester tester) {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3.0; // 360dp 폭의 좁은 폰
     addTearDown(tester.view.reset);
+  }
 
-    await tester.pumpWidget(const MaterialApp(home: GameScreen(adsEnabled: false)));
+  testWidgets('로비 → PLAY → 물 붓기 애니메이션 → 되돌리기', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(const ColorWaterSortApp(adsEnabled: false));
+    await tester.pump();
+    expect(find.text('WATER SORT'), findsOneWidget);
+    expect(find.text('LEVEL 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('play_button')));
+    await _settle(tester, frames: 6);
     // 레벨 생성(별도 Isolate)이 끝날 때까지 기다림
-    for (int i = 0; i < 50 && find.byType(BottleView).evaluate().isEmpty; i++) {
+    for (int i = 0; i < 60 && find.byKey(const ValueKey('bottle_0')).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
-    expect(tester.takeException(), isNull); // 화면 넘침 같은 레이아웃 오류 없음
+    expect(tester.takeException(), isNull);
     final level = LevelGenerator.generateLevel(1);
     expect(find.byType(BottleView), findsNWidgets(level.length));
 
-    // 처음 할 수 있는 이동 찾기
     int from = -1, to = -1;
     for (int a = 0; a < level.length && from < 0; a++) {
       for (int b = 0; b < level.length; b++) {
@@ -40,25 +58,53 @@ void main() {
     }
     expect(from, isNot(-1));
 
-    await tester.tap(find.byType(BottleView).at(from));
+    await tester.tap(find.byKey(ValueKey('bottle_$from')));
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.byType(BottleView).at(to));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(ValueKey('bottle_$to')));
+    await tester.pump(const Duration(milliseconds: 700));
 
-    // 애니메이션 중에는 날아다니는 병이 하나 더 그려짐
-    expect(find.byType(BottleView), findsNWidgets(level.length + 1));
+    // 붓는 중: 출발 병은 판에서 빠지고 떠 있는 병(물줄기 포함)이 그려짐
+    expect(find.byKey(const ValueKey('pour_overlay')), findsOneWidget);
+    expect(find.byKey(ValueKey('bottle_$from')), findsNothing);
     // 애니메이션 중 다른 병을 눌러도 무시됨 (잠금)
-    await tester.tap(find.byType(BottleView).at(to), warnIfMissed: false);
-    for (int i = 0; i < 20; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await tester.tap(find.byKey(ValueKey('bottle_$to')), warnIfMissed: false);
+    await _settle(tester, frames: 15);
 
+    expect(find.byKey(const ValueKey('pour_overlay')), findsNothing);
     expect(find.byType(BottleView), findsNWidgets(level.length));
+    expect(find.text('이동 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // 되돌리기 버튼이 다시 눌림 → 원래 판으로 돌아감
-    await tester.tap(find.textContaining('되돌리기'));
+    await tester.tap(find.byKey(const ValueKey('undo_button')));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('되돌리기 (2)'), findsOneWidget);
+    expect(find.text('이동 1'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget); // 되돌리기 남은 횟수 배지 5 → 4
+
+    // 광고 끈 상태에서 빈 병 +1 은 바로 지급
+    await tester.tap(find.byKey(const ValueKey('add_bottle_button')));
+    await _settle(tester, frames: 3);
+    expect(find.byType(BottleView), findsNWidgets(level.length + 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('상점에서 코인으로 스킨을 사고 바로 적용', (tester) async {
+    phone(tester);
+    GameData.instance.addCoins(1000);
+    await tester.pumpWidget(const ColorWaterSortApp(adsEnabled: false));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('shop_button')));
+    await _settle(tester, frames: 6);
+    expect(find.text('둥근 플라스크'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('300').first);
+    await _settle(tester, frames: 4);
+    expect(GameData.instance.skin, BottleSkin.flask);
+    expect(GameData.instance.coins, 700);
+
+    await tester.tap(find.widgetWithText(Tab, '배경 테마'));
+    await _settle(tester, frames: 6);
+    expect(find.text('몽환적 오로라'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
