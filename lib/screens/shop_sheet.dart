@@ -134,7 +134,7 @@ class _ShopSheet extends StatelessWidget {
 
   void _buy(BuildContext context, bool ok) {
     if (ok) {
-      SoundManager.play(Sfx.corkPop);
+      SoundManager.play(Sfx.unlock);
       SoundManager.haptic(HapticKind.medium);
       _celebrate(context, '구매 완료!');
     } else {

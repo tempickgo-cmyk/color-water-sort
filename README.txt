@@ -1,23 +1,41 @@
 컬러 워터 소트 (color_water_sort) - 테스트 빌드용 전체 프로젝트
 =================================================================
 
-프로젝트 폴더 구조 (2차 상용 업그레이드)
+프로젝트 폴더 구조 (3차 업그레이드)
   pubspec.yaml                      패키지: google_mobile_ads, shared_preferences, audioplayers
-  assets/sounds/                    select.mp3, pour.mp3, cork_pop.mp3, win.mp3 (임시 효과음, 같은 이름으로 교체 가능)
+  assets/sounds/                    효과음 10개(select, pour, cork_pop, win, tap, error, undo, coin, unlock, hint)
+                                    + 배경음악 bgm.mp3 (모두 임시 음원, 같은 이름으로 교체 가능)
   lib/main.dart                     앱 시작, 저장 데이터 불러오기, 광고/사운드 초기화
   lib/models/bottle_model.dart      병 데이터와 붓기 규칙
-  lib/models/cosmetics.dart         병 스킨 3종, 배경 테마 3종과 가격
-  lib/models/game_data.dart         레벨, 코인, 보유/선택한 스킨·테마, 소리·진동 설정 저장
+  lib/models/cosmetics.dart         병 모양 6종(시험관, 플라스크, 다이아몬드, 하트, 별, 물방울), 배경 테마 3종과 가격
+  lib/models/game_data.dart         레벨, 코인, 스킨·테마, 소리·음악·진동·모양 섞기 설정, 7일 출석 보상 저장
   lib/utils/level_generator.dart    100% 풀리는 역산(Reverse Shuffle) 레벨 생성기
   lib/utils/ad_helper.dart          배너 / 3판마다 전면 / 보상형 광고
-  lib/utils/sound_manager.dart      audioplayers 효과음 + 햅틱 진동 (파일이 없어도 오류 없음)
+  lib/utils/sound_manager.dart      audioplayers 효과음·배경음악 + 햅틱 진동 (파일이 없어도 오류 없음, 앱이 뒤로 가면 음악 멈춤)
+  lib/utils/hint_solver.dart        힌트용 풀이 계산기, 더 옮길 수 없는 막힘 판정
   lib/widgets/bottle_painter.dart   유리병·액체 입체 렌더링, 60도 붓기 물줄기, 코르크, 파티클
   lib/widgets/theme_background.dart 움직이는 배경 3종
   lib/widgets/game_ui.dart          3D 버튼, 코인 표시, 둥근 아이콘 버튼, 유리 패널
-  lib/screens/home_screen.dart      로비 (로고, 레벨, PLAY, 상점, 배경 테마)
+  lib/screens/home_screen.dart      로비 (로고, 레벨, PLAY, 상점, 배경 테마, 출석 보상, 설정)
+  lib/screens/popups.dart           설정 창, 7일 출석 보상 창
   lib/screens/shop_sheet.dart       상점/테마 팝업 (코인 구매, 광고로 열기)
-  lib/screens/game_screen.dart      플레이 화면, 포물선 붓기 애니메이션, 아이템, 클리어 팝업
-  test/                             레벨 1~150 풀이 검사, 화면·붓기·상점 위젯 테스트
+  lib/screens/game_screen.dart      플레이 화면, 병마다 다른 모양, 포물선 붓기, 힌트, 막힘 안내, 아이템, 클리어 팝업
+  test/                             레벨 1~150 풀이·힌트 검사, 화면·붓기·힌트·출석·설정·상점 위젯 테스트
+
+3차 업그레이드에서 바뀐 것
+1. 병 모양: 하트 병(500코인), 별 병(600코인, 황금 캡), 물방울 병(400코인) 추가. 상점에서 구매.
+   설정의 "가진 병 모양 섞어서 내기"를 켜면 한 판에 가진 모양들이 섞여 나옴(기본 켜짐).
+   5레벨마다 스페셜 스테이지: 가진 것과 상관없이 모든 모양이 나오고 클리어 코인 2배.
+   하트·별은 목이 긴 향수병 모양이라 몸통이 차면 목으로 물이 올라감(칸 수는 같음).
+2. 효과음: 버튼 터치, 못 붓는 병(실패), 되돌리기, 코인, 해금, 힌트 소리 추가.
+   반복 배경음악(오르골풍) 추가, 설정에서 끄고 켬, 앱이 뒤로 가면 멈춤.
+3. 힌트: 판마다 1번 무료, 그다음은 보상형 광고. 지금 판을 끝까지 풀어 보고 첫 수를
+   알려 줌(부을 병이 반짝이며 들썩이고, 받을 병 위에 화살표).
+4. 막힘 안내: 더 옮길 수 있는 수가 없으면 되돌리기, 빈 병 추가(광고), 다시 시작 중 고르는 창.
+5. 출석 보상: 7일 연속 30, 40, 50, 70, 90, 120, 200코인. 하루 빠지면 1일차부터.
+   광고 보면 2배. 로비 선물 버튼, 받을 게 있으면 처음 켤 때 자동으로 뜸.
+6. 설정 창: 효과음, 배경음악, 진동, 모양 섞기.
+7. 연출: 레벨 시작 때 병이 차례로 떨어지며 등장. 안내 문구가 아이템 버튼을 가리지 않음.
 
 2차 업그레이드에서 바뀐 것
 1. 붓기: 고른 병이 포물선으로 대상 병 입구 위까지 날아가 60도로 기울고(비워질수록 66도까지),

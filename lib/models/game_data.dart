@@ -15,6 +15,13 @@ class GameData extends ChangeNotifier {
   static const _kTheme = 'water_sort_theme';
   static const _kSound = 'water_sort_sound_on';
   static const _kVibration = 'water_sort_vibration_on';
+  static const _kMusic = 'water_sort_music_on';
+  static const _kMix = 'water_sort_mix_shapes';
+  static const _kDailyDate = 'water_sort_daily_date';
+  static const _kDailyStreak = 'water_sort_daily_streak';
+
+  /// 출석 보상 (1~7일차, 7일 뒤엔 다시 1일차)
+  static const List<int> dailyRewards = [30, 40, 50, 70, 90, 120, 200];
 
   SharedPreferences? _prefs;
 
@@ -26,6 +33,18 @@ class GameData extends ChangeNotifier {
   BgTheme theme = BgTheme.midnight;
   bool soundOn = true;
   bool vibrationOn = true;
+  bool musicOn = true;
+
+  /// 한 판에 내가 가진 병 모양을 섞어서 내기
+  bool mixShapes = true;
+
+  /// 마지막으로 출석 보상을 받은 날 (yyyy-mm-dd), 연속 출석 일수
+  String dailyDate = '';
+  int dailyStreak = 0;
+
+  /// 테스트에서 날짜를 바꿔 볼 수 있게
+  @visibleForTesting
+  static DateTime Function() now = DateTime.now;
 
   Future<void> load() async {
     try {
@@ -47,6 +66,10 @@ class GameData extends ChangeNotifier {
       if (!ownedThemes.contains(theme)) theme = BgTheme.midnight;
       soundOn = p.getBool(_kSound) ?? true;
       vibrationOn = p.getBool(_kVibration) ?? true;
+      musicOn = p.getBool(_kMusic) ?? true;
+      mixShapes = p.getBool(_kMix) ?? true;
+      dailyDate = p.getString(_kDailyDate) ?? '';
+      dailyStreak = p.getInt(_kDailyStreak) ?? 0;
     } catch (_) {
       // 저장소를 못 읽어도 기본값으로 게임 진행
     }
@@ -77,6 +100,10 @@ class GameData extends ChangeNotifier {
     await p.setString(_kTheme, theme.name);
     await p.setBool(_kSound, soundOn);
     await p.setBool(_kVibration, vibrationOn);
+    await p.setBool(_kMusic, musicOn);
+    await p.setBool(_kMix, mixShapes);
+    await p.setString(_kDailyDate, dailyDate);
+    await p.setInt(_kDailyStreak, dailyStreak);
   }
 
   void _changed() {
@@ -148,6 +175,54 @@ class GameData extends ChangeNotifier {
     _changed();
   }
 
+  void setMusic(bool v) {
+    musicOn = v;
+    _changed();
+  }
+
+  void setMixShapes(bool v) {
+    mixShapes = v;
+    _changed();
+  }
+
+  /// 판에 쓸 병 모양 목록. 섞기가 켜져 있고 2개 이상 가지고 있으면 가진 모양 전부,
+  /// 아니면 고른 모양 하나. 5레벨마다 나오는 스페셜 스테이지는 모든 모양을 섞음.
+  List<BottleSkin> shapesForLevel(int lvl) {
+    if (isSpecialLevel(lvl)) return BottleSkin.values;
+    if (mixShapes && ownedSkins.length > 1) {
+      return [skin, ...BottleSkin.values.where((s) => s != skin && ownedSkins.contains(s))];
+    }
+    return [skin];
+  }
+
+  static bool isSpecialLevel(int lvl) => lvl % 5 == 0;
+
+  static String _dateKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  bool get canClaimDaily => dailyDate != _dateKey(now());
+
+  /// 오늘 받으면 몇 일차인지 (0부터)
+  int get nextDailyIndex {
+    final today = now();
+    final yesterday = _dateKey(DateTime(today.year, today.month, today.day - 1));
+    if (dailyDate == yesterday) return dailyStreak % dailyRewards.length;
+    if (dailyDate == _dateKey(today)) return (dailyStreak - 1) % dailyRewards.length;
+    return 0;
+  }
+
+  /// 출석 보상 받기. 받은 코인 수를 돌려줌 (이미 받았으면 0)
+  int claimDaily({int multiplier = 1}) {
+    if (!canClaimDaily) return 0;
+    final idx = nextDailyIndex;
+    final amount = dailyRewards[idx] * multiplier;
+    dailyStreak = idx + 1;
+    dailyDate = _dateKey(now());
+    coins += amount;
+    _changed();
+    return amount;
+  }
+
   /// 테스트용 초기화
   @visibleForTesting
   void resetForTest() {
@@ -159,5 +234,9 @@ class GameData extends ChangeNotifier {
     theme = BgTheme.midnight;
     soundOn = true;
     vibrationOn = true;
+    musicOn = true;
+    mixShapes = true;
+    dailyDate = '';
+    dailyStreak = 0;
   }
 }

@@ -77,7 +77,13 @@ class _SkinShape {
   late final Path outer = _bodyPath(skin, 0);
   late final Path inner = _bodyPath(skin, BottleGeom.glass);
   late final List<Offset> innerPoly = _sample(inner);
-  late final double unitArea = _areaBelow(innerPoly, BottleGeom.fillTopY) / BottleModel.maxCapacity;
+  late final double unitArea = _areaBelow(innerPoly, fillTop) / BottleModel.maxCapacity;
+
+  /// 4칸이 가득 찼을 때의 수면 높이 (하트·별 병은 몸통 위 목 일부까지만)
+  double get fillTop => switch (skin) {
+        BottleSkin.heart || BottleSkin.star => 78,
+        _ => BottleGeom.fillTopY,
+      };
   final Map<String, List<double>> _uprightCache = {};
 
   _SkinShape(this.skin);
@@ -87,6 +93,9 @@ class _SkinShape {
         BottleSkin.tube => BottleGeom.width,
         BottleSkin.flask => 36,
         BottleSkin.diamond => 40,
+        BottleSkin.heart => 24,
+        BottleSkin.star => 24,
+        BottleSkin.drop => 30,
       };
 
   /// 붓는 쪽 입구 끝(병 기준 좌표)
@@ -138,6 +147,68 @@ class _SkinShape {
           ..lineTo(r, lowerStart)
           ..lineTo(r, shoulder + i * 0.4)
           ..lineTo(nr, shoulderTop)
+          ..lineTo(nr, top)
+          ..close();
+      case BottleSkin.heart:
+        // 좁은 목 + 크게 부푼 두 볼 + 아래 뾰족한 끝
+        final nl = w / 2 - 9.5 + i, nr = w / 2 + 9.5 - i;
+        final rr = 15.0 - i;
+        const cxL = w / 2 - 12.5, cxR = w / 2 + 12.5;
+        final tipY = h - 2 - i * 1.7;
+        final lobeY = h - 2 - 50.0;
+        final dx = nl - cxL;
+        final dy = -math.sqrt(math.max(0.0, rr * rr - dx * dx));
+        final startL = math.atan2(dy, dx);
+        const endL = -195 * math.pi / 180;
+        final leftEnd = Offset(cxL + rr * math.cos(endL), lobeY + rr * math.sin(endL));
+        const startR = 15 * math.pi / 180;
+        final rightStart = Offset(cxR + rr * math.cos(startR), lobeY + rr * math.sin(startR));
+        final endR = math.atan2(dy, -dx);
+        return Path()
+          ..moveTo(nl, top)
+          ..lineTo(nl, lobeY + dy)
+          ..arcTo(Rect.fromCircle(center: Offset(cxL, lobeY), radius: rr), startL, endL - startL, false)
+          ..cubicTo(leftEnd.dx - 0.5, leftEnd.dy + 16, w / 2 - 13, tipY - 13, w / 2, tipY)
+          ..cubicTo(w / 2 + 13, tipY - 13, rightStart.dx + 0.5, rightStart.dy + 16, rightStart.dx, rightStart.dy)
+          ..arcTo(Rect.fromCircle(center: Offset(cxR, lobeY), radius: rr), startR, endR - startR, false)
+          ..lineTo(nr, top)
+          ..close();
+      case BottleSkin.star:
+        // 좁은 목 + 아래를 향한 큰 오각별
+        final nl = w / 2 - 9.5 + i, nr = w / 2 + 9.5 - i;
+        final rx = 28.5 - i * 1.4, ry = 33.0 - i * 1.6;
+        const inner = 0.47;
+        final cy = h - 2 - 33.0;
+        Offset pt(double deg, double k) {
+          final a = deg * math.pi / 180;
+          return Offset(w / 2 + rx * k * math.cos(a), cy + ry * k * math.sin(a));
+        }
+        final joinY = cy - ry * 0.42;
+        final path = Path()
+          ..moveTo(nl, top)
+          ..lineTo(nl, joinY);
+        // 왼쪽 위 꼭짓점부터 화면 기준 반시계로 별 외곽
+        const seq = [234.0, 198.0, 162.0, 126.0, 90.0, 54.0, 18.0, 342.0, 306.0];
+        for (int k = 0; k < seq.length; k++) {
+          final q = pt(seq[k], k.isEven ? 1 : inner);
+          path.lineTo(q.dx, q.dy);
+        }
+        path
+          ..lineTo(nr, joinY)
+          ..lineTo(nr, top)
+          ..close();
+        return path;
+      case BottleSkin.drop:
+        // 위가 가늘고 아래가 둥근 물방울
+        final nl = w / 2 - 15 + i, nr = w / 2 + 15 - i;
+        final r = 27.0 - i;
+        final cy = h - 2 - 27.0;
+        return Path()
+          ..moveTo(nl, top)
+          ..lineTo(nl, 34)
+          ..cubicTo(nl - 2, 70, w / 2 - r, cy - 46, w / 2 - r, cy)
+          ..arcTo(Rect.fromCircle(center: Offset(w / 2, cy), radius: r), math.pi, -math.pi, false)
+          ..cubicTo(w / 2 + r, cy - 46, nr + 2, 70, nr, 34)
           ..lineTo(nr, top)
           ..close();
     }
@@ -485,7 +556,7 @@ class BottleRenderer {
     final e = Curves.elasticOut.transform(t.clamp(0.0, 1.0));
     final drop = -56.0 * (1 - e);
     final alpha = (t * 4).clamp(0.0, 1.0);
-    final golden = shape.skin == BottleSkin.diamond;
+    final golden = shape.skin.goldenCap;
     final cw = shape.rimWidth * (golden ? 0.82 : 0.66);
     final rect = Rect.fromLTWH((BottleGeom.width - cw) / 2, -13 + drop, cw, 17);
     final rr = RRect.fromRectAndCorners(

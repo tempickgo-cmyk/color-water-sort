@@ -1,6 +1,7 @@
 import 'package:color_water_sort/main.dart';
 import 'package:color_water_sort/models/cosmetics.dart';
 import 'package:color_water_sort/models/game_data.dart';
+import 'package:color_water_sort/screens/home_screen.dart';
 import 'package:color_water_sort/utils/level_generator.dart';
 import 'package:color_water_sort/utils/sound_manager.dart';
 import 'package:color_water_sort/widgets/bottle_painter.dart';
@@ -19,6 +20,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     SoundManager.skipPlugin = true;
     GameData.instance.resetForTest();
+    HomeScreen.autoShowDaily = false;
   });
 
   void phone(WidgetTester tester) {
@@ -77,13 +79,42 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('undo_button')));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('이동 1'), findsOneWidget);
+    expect(find.text('이동 0'), findsOneWidget);
     expect(find.text('4'), findsOneWidget); // 되돌리기 남은 횟수 배지 5 → 4
 
     // 광고 끈 상태에서 빈 병 +1 은 바로 지급
     await tester.tap(find.byKey(const ValueKey('add_bottle_button')));
     await _settle(tester, frames: 3);
     expect(find.byType(BottleView), findsNWidgets(level.length + 1));
+    expect(tester.takeException(), isNull);
+
+    // 힌트: 무료 1회, 부을 병 위에 화살표 표시
+    await tester.tap(find.byKey(const ValueKey('hint_button')));
+    for (int i = 0; i < 60 && find.byKey(const ValueKey('hint_arrow')).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const ValueKey('hint_arrow')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('출석 보상 받기와 설정 창', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(const ColorWaterSortApp(adsEnabled: false));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('daily_button')));
+    await _settle(tester, frames: 6);
+    await tester.tap(find.byKey(const ValueKey('daily_claim')));
+    await _settle(tester, frames: 6);
+    expect(GameData.instance.coins, GameData.dailyRewards.first);
+    expect(GameData.instance.canClaimDaily, isFalse);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('settings_button')));
+    await _settle(tester, frames: 6);
+    await tester.tap(find.byKey(const ValueKey('set_music')));
+    await _settle(tester, frames: 3);
+    expect(GameData.instance.musicOn, isFalse);
     expect(tester.takeException(), isNull);
   });
 

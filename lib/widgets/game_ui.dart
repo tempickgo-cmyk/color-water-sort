@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/sound_manager.dart';
 
 /// 눌리면 아래로 꺼지는 입체 버튼
 class Button3D extends StatefulWidget {
@@ -11,6 +12,9 @@ class Button3D extends StatefulWidget {
   final double depth;
   final BorderRadius radius;
 
+  /// 누를 때 버튼 효과음
+  final bool sound;
+
   const Button3D({
     super.key,
     required this.child,
@@ -21,6 +25,7 @@ class Button3D extends StatefulWidget {
     this.width,
     this.depth = 6,
     this.radius = const BorderRadius.all(Radius.circular(18)),
+    this.sound = true,
   });
 
   @override
@@ -42,6 +47,8 @@ class _Button3DState extends State<Button3D> {
       onTapUp: enabled
           ? (_) {
               setState(() => _down = false);
+              if (widget.sound) SoundManager.play(Sfx.tap);
+              SoundManager.haptic(HapticKind.select);
               widget.onTap!();
             }
           : null,

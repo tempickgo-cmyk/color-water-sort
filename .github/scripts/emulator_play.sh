@@ -12,6 +12,8 @@ echo "screen ${W}x${H}"
 tap() { adb shell input tap $((W*$1/100)) $((H*$2/100)); }
 shot() { adb exec-out screencap -p > "$1.png"; }
 
+shot shot0_daily               # 처음 켜면 출석 보상 창이 뜸
+adb shell input keyevent 4; sleep 2   # 뒤로 가기로 닫기
 shot shot1_home
 tap 50 71; sleep 8            # PLAY
 shot shot2_game
@@ -23,6 +25,9 @@ sleep 0.35
 shot shot5_pouring
 sleep 3
 shot shot6_after
+tap 37 86; sleep 3            # 힌트 버튼
+shot shot6b_hint
+tap 12 52; sleep 1.3          # 힌트 표시 지우기
 for fx in 31 50 69 88 12 31 69 50 88 12; do tap $fx 52; sleep 1.3; done
 sleep 4
 shot shot7_more

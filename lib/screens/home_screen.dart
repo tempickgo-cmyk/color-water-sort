@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import '../models/cosmetics.dart';
 import '../models/game_data.dart';
-import '../utils/sound_manager.dart';
 import '../widgets/bottle_painter.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/theme_background.dart';
 import 'game_screen.dart';
+import 'popups.dart';
 import 'shop_sheet.dart';
 
 /// 메인 로비: 타이틀 로고, 현재 레벨, PLAY, 상점, 배경 테마
 class HomeScreen extends StatefulWidget {
   final bool adsEnabled;
   const HomeScreen({super.key, this.adsEnabled = true});
+
+  /// 앱을 켰을 때 출석 보상을 받을 수 있으면 자동으로 창을 띄움 (테스트에서는 끔)
+  static bool autoShowDaily = true;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -21,6 +24,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   late final AnimationController _float = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600))
     ..repeat(reverse: true);
 
+  static bool _dailyShownThisRun = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (HomeScreen.autoShowDaily && !_dailyShownThisRun && GameData.instance.canClaimDaily) {
+      _dailyShownThisRun = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showDailyRewardSheet(context);
+      });
+    }
+  }
+
   @override
   void dispose() {
     _float.dispose();
@@ -28,8 +44,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _play() async {
-    SoundManager.play(Sfx.select);
-    SoundManager.haptic(HapticKind.light);
     await Navigator.of(context).push(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 380),
       pageBuilder: (_, __, ___) => GameScreen(adsEnabled: widget.adsEnabled),
@@ -44,8 +58,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   void _openShop(int tab) {
-    SoundManager.play(Sfx.select);
-    SoundManager.haptic(HapticKind.select);
     showShopSheet(context, initialTab: tab);
   }
 
@@ -67,21 +79,20 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     children: [
                       CoinPill(coins: data.coins),
                       const Spacer(),
-                      _toggle(
-                        icon: data.soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-                        on: data.soundOn,
-                        tooltip: '효과음',
-                        onTap: () => data.setSound(!data.soundOn),
+                      RoundIconButton(
+                        key: const ValueKey('daily_button'),
+                        icon: Icons.card_giftcard_rounded,
+                        tooltip: '출석 보상',
+                        badge: data.canClaimDaily ? '!' : null,
+                        color: const Color(0xFFDB2777),
+                        onTap: () => showDailyRewardSheet(context),
                       ),
                       const SizedBox(width: 10),
-                      _toggle(
-                        icon: data.vibrationOn ? Icons.vibration_rounded : Icons.mobile_off_rounded,
-                        on: data.vibrationOn,
-                        tooltip: '진동',
-                        onTap: () {
-                          data.setVibration(!data.vibrationOn);
-                          SoundManager.haptic(HapticKind.medium);
-                        },
+                      RoundIconButton(
+                        key: const ValueKey('settings_button'),
+                        icon: Icons.settings_rounded,
+                        tooltip: '설정',
+                        onTap: () => showSettingsSheet(context),
                       ),
                     ],
                   ),
@@ -112,6 +123,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 2),
                   ),
                 ),
+                if (GameData.isSpecialLevel(data.level)) ...[
+                  const SizedBox(height: 8),
+                  const Text('★ 스페셜 스테이지: 모든 병 모양 등장',
+                      style: TextStyle(color: Color(0xFFFFD54F), fontSize: 14, fontWeight: FontWeight.w800)),
+                ],
                 const SizedBox(height: 22),
                 // PLAY 버튼
                 ScaleTransition(
@@ -170,15 +186,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           ),
         ),
       ),
-    );
-  }
-
-  Widget _toggle({required IconData icon, required bool on, required String tooltip, required VoidCallback onTap}) {
-    return RoundIconButton(
-      icon: icon,
-      tooltip: tooltip,
-      color: on ? const Color(0xFF334155) : const Color(0xFF7F1D1D),
-      onTap: onTap,
     );
   }
 

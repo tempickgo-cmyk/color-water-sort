@@ -5,18 +5,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../models/bottle_model.dart';
+import '../models/cosmetics.dart';
 import '../models/game_data.dart';
 import '../utils/ad_helper.dart';
+import '../utils/hint_solver.dart';
 import '../utils/level_generator.dart';
 import '../utils/sound_manager.dart';
 import '../widgets/bottle_painter.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/theme_background.dart';
+import 'popups.dart';
 
 /// 한 번의 붓기 애니메이션 정보 (보드 좌표)
 class _Pour {
   final int from;
   final int to;
+  final BottleSkin srcSkin;
+  final BottleSkin dstSkin;
   final int color;
   final int amount;
   final int targetStartUnits;
@@ -28,6 +33,8 @@ class _Pour {
   _Pour({
     required this.from,
     required this.to,
+    required this.srcSkin,
+    required this.dstSkin,
     required this.color,
     required this.amount,
     required this.targetStartUnits,
@@ -55,6 +62,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   static const double _lift = 22;
   static const int _undoPerLevel = 5;
   static const int _maxExtraBottles = 2;
+  static const int _freeHintsPerLevel = 1;
 
   // 보드 배치 (논리 좌표, FittedBox 로 화면에 맞춤)
   static const double _slotW = 82;
@@ -69,11 +77,18 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   final List<List<BottleModel>> _history = [];
   int _undoLeft = _undoPerLevel;
   int _extraAdded = 0;
+  int _hintsFree = _freeHintsPerLevel;
   int _moves = 0;
   int? _selected;
   bool _loading = true;
   bool _won = false;
+  bool _thinking = false; // 힌트 계산 중
   int _levelRequest = 0;
+
+  // 힌트 표시 (출발 → 도착)
+  (int, int)? _hint;
+  late final AnimationController _hintPulse =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
 
   final GlobalKey _boardKey = GlobalKey();
   List<GlobalKey> _bottleKeys = [];
@@ -93,7 +108,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   BannerAd? _banner;
   bool _bannerLoaded = false;
 
-  bool get _busy => _pour != null || _loading || _won;
+  bool get _busy => _pour != null || _loading || _won || _thinking;
+
+  /// i 번째 병의 모양 (섞기 설정, 스페셜 스테이지 반영)
+  BottleSkin _skinOf(int i) {
+    final shapes = _data.shapesForLevel(_level);
+    return shapes[(i + _level) % shapes.length];
+  }
 
   @override
   void initState() {
@@ -128,6 +149,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     _pourCtrl.dispose();
+    _hintPulse.dispose();
     _fxTicker.dispose();
     _fxClock.dispose();
     _banner?.dispose();
@@ -143,6 +165,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _loading = true;
       _won = false;
       _selected = null;
+      _hint = null;
     });
     List<BottleModel> generated;
     try {
@@ -157,6 +180,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _resetBoard();
       _loading = false;
     });
+    if (GameData.isSpecialLevel(level)) {
+      _toast('★ 스페셜 스테이지! 모든 병 모양이 나와요');
+    }
   }
 
   void _resetBoard() {
@@ -164,9 +190,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _history.clear();
     _undoLeft = _undoPerLevel;
     _extraAdded = 0;
+    _hintsFree = _freeHintsPerLevel;
     _moves = 0;
     _selected = null;
+    _hint = null;
     _corkStart.clear();
+    _levelRequest++; // 병이 다시 떨어지는 등장 애니메이션
     _bottleKeys = List.generate(_bottles.length, (_) => GlobalKey());
   }
 
@@ -174,10 +203,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   void _onBottleTap(int index) {
     if (_busy) return;
+    _clearHint();
     final tapped = _bottles[index];
     final sel = _selected;
     if (sel == null) {
       if (tapped.isEmpty || tapped.isCompleted) {
+        SoundManager.play(Sfx.error);
         SoundManager.haptic(HapticKind.light);
         return;
       }
@@ -196,9 +227,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       return;
     }
     // 못 붓는 병: 그 병을 새로 고를 수 있으면 선택을 옮김
+    SoundManager.play(Sfx.error);
     SoundManager.haptic(HapticKind.heavy);
     if (!tapped.isEmpty && !tapped.isCompleted) {
-      SoundManager.play(Sfx.select);
       setState(() => _selected = index);
     } else {
       setState(() => _selected = null);
@@ -236,6 +267,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   void _beginPour(int from, int to) {
     final src = _bottles[from];
     final dst = _bottles[to];
+    final srcSkin = _skinOf(from);
     final amount = math.min(src.topColorCount, dst.emptySpace);
     final home = _slotTopLeft(from);
     final rest = home.translate(0, -_lift);
@@ -248,7 +280,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (dir < 0 && target.dx > board.width - 110 - BottleGeom.width) dir = 1;
     final tilt = dir * _tiltMax;
     final mouth = target + Offset(BottleGeom.width / 2 - dir * 4, -6);
-    final pourTopLeft = BottleRenderer.topLeftForLip(_data.skin, mouth, tilt);
+    final pourTopLeft = BottleRenderer.topLeftForLip(srcSkin, mouth, tilt);
 
     _history.add([for (final b in _bottles) b.clone()]);
     _pourSoundPlayed = false;
@@ -257,6 +289,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _pour = _Pour(
         from: from,
         to: to,
+        srcSkin: srcSkin,
+        dstSkin: _skinOf(to),
         color: src.topColor!,
         amount: amount,
         targetStartUnits: dst.layers.length,
@@ -284,6 +318,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   /// 현재 프레임의 떠 있는 병 위치와 각도
   (Offset, double) _floatingPose(_Pour p) {
     final v = _pourCtrl.value;
+    final skin = p.srcSkin;
     if (v <= _moveEnd) {
       final e = Curves.easeInOutCubic.transform(v / _moveEnd);
       final dist = (p.pourTopLeft - p.restTopLeft).distance;
@@ -296,12 +331,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       // 비워질수록 조금 더 기울임 (60도 → 66도)
       final extra = 1 + 0.1 * _pourProgress;
       final angle = p.tilt * extra;
-      final mouth = BottleRenderer.lipWorld(_data.skin, p.pourTopLeft, p.tilt);
-      return (BottleRenderer.topLeftForLip(_data.skin, mouth, angle), angle);
+      final mouth = BottleRenderer.lipWorld(skin, p.pourTopLeft, p.tilt);
+      return (BottleRenderer.topLeftForLip(skin, mouth, angle), angle);
     }
     final e = Curves.easeInOutCubic.transform((v - _pourEnd) / (1 - _pourEnd));
-    final mouth = BottleRenderer.lipWorld(_data.skin, p.pourTopLeft, p.tilt);
-    final start = BottleRenderer.topLeftForLip(_data.skin, mouth, p.tilt * 1.1);
+    final mouth = BottleRenderer.lipWorld(skin, p.pourTopLeft, p.tilt);
+    final start = BottleRenderer.topLeftForLip(skin, mouth, p.tilt * 1.1);
     final arc = math.sin(math.pi * e) * 30;
     final pos = Offset.lerp(start, p.homeTopLeft, e)!.translate(0, -arc);
     return (pos, p.tilt * 1.1 * (1 - e));
@@ -328,6 +363,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     if (_bottles.every((b) => b.isEmpty || b.isCompleted)) {
       _onWin();
+    } else if (!HintSolver.hasAnyMove(_bottles)) {
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        if (mounted && !_busy) _showStuck(noMoves: true);
+      });
     }
   }
 
@@ -356,7 +395,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   // ───────────────────────── 승리 ─────────────────────────
 
-  int get _reward => 20 + (_level ~/ 5) * 5;
+  int get _reward => (20 + (_level ~/ 5) * 5) * (GameData.isSpecialLevel(_level) ? 2 : 1);
 
   Future<void> _onWin() async {
     setState(() => _won = true);
@@ -385,6 +424,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       ));
     }
     _startFx();
+    Future<void>.delayed(const Duration(milliseconds: 700), () => SoundManager.play(Sfx.coin));
 
     final tripled = await showGeneralDialog<bool>(
       context: context,
@@ -400,6 +440,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (!mounted) return;
     if (tripled == true) {
       _data.addCoins(reward * 2);
+      SoundManager.play(Sfx.coin);
     }
 
     void next() {
@@ -417,7 +458,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   void _undo() {
     if (_busy) return;
+    _clearHint();
     if (_history.isEmpty) {
+      SoundManager.play(Sfx.error);
       SoundManager.haptic(HapticKind.heavy);
       _toast('되돌릴 이동이 없어요.');
       return;
@@ -426,15 +469,17 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       AdHelper.showRewarded(context, onRewardEarned: () {
         if (!mounted) return;
         setState(() => _undoLeft = _undoPerLevel);
+        SoundManager.play(Sfx.unlock);
         _toast('되돌리기 $_undoPerLevel회 충전!');
       });
       return;
     }
-    SoundManager.play(Sfx.select);
+    SoundManager.play(Sfx.undo);
     SoundManager.haptic(HapticKind.light);
     setState(() {
       _bottles = _history.removeLast();
       _undoLeft--;
+      _moves = math.max(0, _moves - 1);
       _selected = null;
       _corkStart.removeWhere((i, _) => i >= _bottles.length || !_bottles[i].isCompleted);
     });
@@ -442,7 +487,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   void _addBottle() {
     if (_busy) return;
+    _clearHint();
     if (_extraAdded >= _maxExtraBottles) {
+      SoundManager.play(Sfx.error);
       _toast('빈 병은 한 판에 $_maxExtraBottles개까지 추가할 수 있어요.');
       return;
     }
@@ -457,7 +504,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         _bottleKeys.add(GlobalKey());
         _selected = null;
       });
-      SoundManager.play(Sfx.corkPop);
+      SoundManager.play(Sfx.unlock);
       _toast('빈 병이 하나 생겼어요!');
     });
   }
@@ -468,10 +515,128 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     setState(_resetBoard);
   }
 
+  /// 힌트: 판마다 1번 무료, 그다음은 보상형 광고
+  void _askHint() {
+    if (_busy) return;
+    if (_hintsFree > 0) {
+      _hintsFree--;
+      _showHint();
+    } else {
+      AdHelper.showRewarded(context, onRewardEarned: () {
+        if (mounted) _showHint();
+      });
+    }
+  }
+
+  Future<void> _showHint() async {
+    setState(() {
+      _thinking = true;
+      _selected = null;
+    });
+    final state = [for (final b in _bottles) List<int>.from(b.layers)];
+    List<int> path;
+    try {
+      path = await compute(HintSolver.solve, state);
+    } catch (_) {
+      path = HintSolver.solve(state);
+    }
+    if (!mounted) return;
+    setState(() => _thinking = false);
+    if (path.length < 2) {
+      _showStuck(noMoves: false);
+      return;
+    }
+    SoundManager.play(Sfx.hint);
+    SoundManager.haptic(HapticKind.light);
+    setState(() => _hint = (path[0], path[1]));
+    _hintPulse.repeat(reverse: true);
+  }
+
+  void _clearHint() {
+    if (_hint == null) return;
+    _hintPulse.stop();
+    setState(() => _hint = null);
+  }
+
+  /// 더 이상 풀 수 없을 때 안내
+  Future<void> _showStuck({required bool noMoves}) async {
+    SoundManager.play(Sfx.error);
+    SoundManager.haptic(HapticKind.heavy);
+    final choice = await showDialog<String>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (context) => Center(
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: GlassPanel(
+              color: _data.theme.panel,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.sentiment_dissatisfied_rounded, color: Color(0xFFFFD54F), size: 48),
+                  const SizedBox(height: 6),
+                  Text(noMoves ? '더 이상 옮길 수 없어요' : '이대로는 풀 수 없어요',
+                      style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 6),
+                  const Text('되돌리기, 빈 병 추가, 다시 시작 중에 골라 보세요.',
+                      textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 14)),
+                  const SizedBox(height: 18),
+                  for (final (id, label, color, icon) in [
+                    ('undo', '되돌리기', const Color(0xFF2563EB), Icons.undo_rounded),
+                    ('bottle', '빈 병 +1 (광고)', const Color(0xFF0D9488), Icons.add_rounded),
+                    ('restart', '다시 시작', const Color(0xFF9333EA), Icons.refresh_rounded),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Button3D(
+                        key: ValueKey('stuck_$id'),
+                        onTap: () => Navigator.of(context).pop(id),
+                        color: color,
+                        shadowColor: Color.lerp(color, Colors.black, 0.4)!,
+                        height: 48,
+                        width: double.infinity,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, color: Colors.white),
+                            const SizedBox(width: 6),
+                            Text(label,
+                                style:
+                                    const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'undo':
+        _undo();
+      case 'bottle':
+        _addBottle();
+      case 'restart':
+        _restart();
+    }
+  }
+
   void _toast(String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(milliseconds: 1600)));
+      ..showSnackBar(SnackBar(
+        content: Text(text, textAlign: TextAlign.center),
+        duration: const Duration(milliseconds: 1600),
+        behavior: SnackBarBehavior.floating,
+        // 아이템 버튼을 가리지 않도록 보드 아래쪽에 띄움
+        margin: const EdgeInsets.fromLTRB(32, 0, 32, 150),
+      ));
   }
 
   // ───────────────────────── 화면 ─────────────────────────
@@ -511,6 +676,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   Widget _hud() {
+    final special = GameData.isSpecialLevel(_level);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       child: Row(
@@ -535,8 +701,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                         letterSpacing: 1.5,
                         shadows: [Shadow(color: Color(0x88000000), offset: Offset(0, 2), blurRadius: 4)],
                       )),
-                  Text('이동 $_moves',
-                      style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(special ? '★ 스페셜 · 이동 $_moves' : '이동 $_moves',
+                      style: TextStyle(
+                          color: special ? const Color(0xFFFFD54F) : Colors.white70,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
@@ -545,10 +714,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           CoinPill(coins: _data.coins),
           const SizedBox(width: 8),
           RoundIconButton(
-            icon: _data.soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-            tooltip: '효과음 켜기/끄기',
-            color: _data.soundOn ? const Color(0xFF334155) : const Color(0xFF7F1D1D),
-            onTap: () => _data.setSound(!_data.soundOn),
+            key: const ValueKey('game_settings'),
+            icon: Icons.settings_rounded,
+            tooltip: '설정',
+            onTap: () => showSettingsSheet(context),
           ),
         ],
       ),
@@ -558,7 +727,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   Widget _itemBar() {
     final noUndo = _undoLeft <= 0;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
@@ -569,6 +738,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             badge: noUndo ? 'AD' : '$_undoLeft',
             color: const Color(0xFF2563EB),
             onTap: _undo,
+          ),
+          RoundIconButton(
+            key: const ValueKey('hint_button'),
+            icon: Icons.lightbulb_rounded,
+            label: '힌트',
+            badge: _hintsFree > 0 ? '$_hintsFree' : 'AD',
+            color: const Color(0xFFCA8A04),
+            onTap: _askHint,
           ),
           RoundIconButton(
             key: const ValueKey('add_bottle_button'),
@@ -593,14 +770,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   Widget _board() {
     final n = _bottles.length;
     final size = _boardSize(n);
-    final skin = _data.skin;
     return AbsorbPointer(
       absorbing: _busy,
       child: AnimatedBuilder(
-        animation: Listenable.merge([_pourCtrl, _fxClock]),
+        animation: Listenable.merge([_pourCtrl, _fxClock, _hintPulse]),
         builder: (context, _) {
           final p = _pour;
           final progress = _pourProgress;
+          final hint = _hint;
           return SizedBox(
             key: _boardKey,
             width: size.width,
@@ -609,6 +786,19 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               clipBehavior: Clip.none,
               children: [
                 for (int i = 0; i < n; i++) _bottleSlot(i, p, progress),
+                // 힌트: 부을 병 위로 화살표
+                if (hint != null && hint.$2 < n)
+                  Positioned(
+                    left: _layoutSlot(hint.$2, n).dx + BottleGeom.width / 2 - 22,
+                    top: _layoutSlot(hint.$2, n).dy - 66 - 10 * _hintPulse.value,
+                    child: const IgnorePointer(
+                      child: Icon(Icons.arrow_downward_rounded,
+                          key: ValueKey('hint_arrow'),
+                          size: 44,
+                          color: Color(0xFFFFD54F),
+                          shadows: [Shadow(color: Color(0xAA000000), blurRadius: 8)]),
+                    ),
+                  ),
                 // 날아다니는 병 + 물줄기
                 if (p != null)
                   Positioned.fill(
@@ -620,17 +810,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                         return CustomPaint(
                           key: const ValueKey('pour_overlay'),
                           painter: PourPainter(
-                            skin: skin,
+                            skin: p.srcSkin,
                             topLeft: pos,
                             angle: angle,
-                            segments: segmentsFor(
-                              _bottles[p.from],
-                              removeTop: p.amount * progress,
-                            ),
+                            segments: segmentsFor(_bottles[p.from], removeTop: p.amount * progress),
                             streamOn: pouring,
-                            streamFrom: BottleRenderer.lipWorld(skin, pos, angle),
+                            streamFrom: BottleRenderer.lipWorld(p.srcSkin, pos, angle),
                             streamToX: p.targetTopLeft.dx + BottleGeom.width / 2,
-                            streamToY: p.targetTopLeft.dy + BottleRenderer.surfaceY(skin, targetUnits),
+                            streamToY: p.targetTopLeft.dy + BottleRenderer.surfaceY(p.dstSkin, targetUnits),
                             streamColor: p.color,
                             progress: progress,
                           ),
@@ -663,7 +850,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     } else {
       segments = segmentsFor(bottle);
     }
-    final selected = _selected == i;
+    final hinted = _hint != null && _hint!.$1 == i;
+    final selected = _selected == i || hinted;
+    final lift = _selected == i ? -_lift : (hinted ? -8 - 8 * _hintPulse.value : 0.0);
+    // 레벨 시작 때 병이 차례로 떨어지며 등장
+    final delay = i * 55;
+    final total = 420 + delay;
     return Positioned(
       left: pos.dx - 12,
       top: pos.dy - 30,
@@ -679,17 +871,29 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             child: isSource
                 ? null
                 : TweenAnimationBuilder<double>(
-                    tween: Tween(end: selected ? -_lift : 0),
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOutBack,
-                    builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
-                    child: BottleView(
-                      key: ValueKey('bottle_$i'),
-                      skin: _data.skin,
-                      segments: segments,
-                      selected: selected,
-                      completed: bottle.isCompleted,
-                      corkT: _corkT(i),
+                    key: ValueKey('enter_${_levelRequest}_$i'),
+                    tween: Tween(begin: 0, end: 1),
+                    duration: Duration(milliseconds: total),
+                    builder: (context, t, child) {
+                      final local = Interval(delay / total, 1, curve: Curves.easeOutBack).transform(t);
+                      return Opacity(
+                        opacity: Interval(delay / total, 1).transform(t),
+                        child: Transform.translate(offset: Offset(0, -70 * (1 - local)), child: child),
+                      );
+                    },
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: lift),
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOutBack,
+                      builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
+                      child: BottleView(
+                        key: ValueKey('bottle_$i'),
+                        skin: _skinOf(i),
+                        segments: segments,
+                        selected: selected,
+                        completed: bottle.isCompleted,
+                        corkT: _corkT(i),
+                      ),
                     ),
                   ),
           ),

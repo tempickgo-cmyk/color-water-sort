@@ -4,11 +4,17 @@ import 'package:flutter/material.dart';
 enum BottleSkin {
   tube('기본 시험관', 0),
   flask('둥근 플라스크', 300),
-  diamond('다이아몬드 병', 800);
+  diamond('다이아몬드 병', 800),
+  heart('하트 병', 500),
+  star('별 병', 600),
+  drop('물방울 병', 400);
 
   const BottleSkin(this.label, this.price);
   final String label;
   final int price;
+
+  /// 마개 모양: 황금 캡을 쓰는 고급 병
+  bool get goldenCap => this == BottleSkin.diamond || this == BottleSkin.star;
 }
 
 /// 배경 테마
