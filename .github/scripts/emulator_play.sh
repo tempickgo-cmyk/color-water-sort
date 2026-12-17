@@ -28,7 +28,7 @@ shot shot0_daily               # 처음 켜면 출석 보상 창이 뜸
 tap 50 62; sleep 3            # '받기' 눌러 출석 보상 받기 (창이 닫힘)
 shot shot0b_claimed
 shot shot1_home
-tap 50 71; sleep 8            # PLAY
+tap 50 68; sleep 8            # PLAY (버튼 가운데)
 shot shot2_game
 tap 12 52; sleep 0.7          # 레벨 1 첫 병 선택
 shot shot3_selected
