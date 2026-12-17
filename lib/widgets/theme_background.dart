@@ -68,32 +68,72 @@ class BackgroundPainter extends CustomPainter {
   }
 
   void _midnight(Canvas canvas, Rect rect) {
+    final w = rect.width, h = rect.height;
+    final a = t * 2 * math.pi;
+    // 깊이감 있는 다크 인디고 → 미드나잇 그라데이션
     canvas.drawRect(
       rect,
       Paint()
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF0B1026), Color(0xFF111A3D), Color(0xFF0A0F24)],
+          colors: [Color(0xFF1E1B4B), Color(0xFF141A45), Color(0xFF0B1030), Color(0xFF05081A)],
+          stops: [0, 0.35, 0.7, 1],
         ).createShader(rect),
     );
-    final r = math.Random(42);
-    for (int i = 0; i < 70; i++) {
-      final p = Offset(r.nextDouble() * rect.width, r.nextDouble() * rect.height);
-      final twinkle = 0.35 + 0.65 * (0.5 + 0.5 * math.sin((t * 2 * math.pi * 3) + i));
+    // 천천히 떠다니는 빛 번짐(Glow)
+    void glow(Color c, double x, double y, double radius, double blur) {
       canvas.drawCircle(
-        p,
-        r.nextDouble() * 1.3 + 0.3,
-        Paint()..color = Colors.white.withValues(alpha: 0.55 * twinkle),
+        Offset(w * x, h * y),
+        radius,
+        Paint()
+          ..color = c
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur),
       );
     }
-    canvas.drawCircle(
-      Offset(rect.width * 0.82, rect.height * 0.12),
-      70,
-      Paint()
-        ..color = const Color(0xFF6366F1).withValues(alpha: 0.18)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 50),
-    );
+
+    glow(const Color(0xFF6366F1).withValues(alpha: 0.30), 0.18 + 0.05 * math.sin(a), 0.16, w * 0.32, 70);
+    glow(const Color(0xFF8B5CF6).withValues(alpha: 0.24), 0.86 + 0.04 * math.cos(a), 0.30, w * 0.30, 70);
+    glow(const Color(0xFF22D3EE).withValues(alpha: 0.12), 0.5 + 0.08 * math.sin(a * 1.4), 0.62, w * 0.38, 90);
+    // 위에서 내려오는 은은한 조명 줄기
+    final ray = Paint()
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24)
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [const Color(0xFFC7D2FE).withValues(alpha: 0.16), Colors.transparent],
+      ).createShader(Rect.fromLTWH(0, 0, w, h * 0.75));
+    for (final (x, spread) in [(0.36, 0.10), (0.52, 0.14), (0.68, 0.09)]) {
+      final sway = 0.015 * math.sin(a + x * 9);
+      canvas.drawPath(
+        Path()
+          ..moveTo(w * (x - 0.03 + sway), -10)
+          ..lineTo(w * (x + 0.03 + sway), -10)
+          ..lineTo(w * (x + spread + sway * 3), h * 0.75)
+          ..lineTo(w * (x - spread + sway * 3), h * 0.75)
+          ..close(),
+        ray,
+      );
+    }
+    // 반짝이는 별
+    final r = math.Random(42);
+    for (int i = 0; i < 80; i++) {
+      final p = Offset(r.nextDouble() * w, r.nextDouble() * h * 0.85);
+      final twinkle = 0.3 + 0.7 * (0.5 + 0.5 * math.sin((t * 2 * math.pi * 3) + i));
+      final size = r.nextDouble() * 1.4 + 0.3;
+      canvas.drawCircle(p, size, Paint()..color = Colors.white.withValues(alpha: 0.6 * twinkle));
+      if (size > 1.4) {
+        canvas.drawCircle(
+          p,
+          size * 3,
+          Paint()
+            ..color = const Color(0xFFA5B4FC).withValues(alpha: 0.25 * twinkle)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+        );
+      }
+    }
+    // 아래쪽 지평선 빛
+    glow(const Color(0xFF4F46E5).withValues(alpha: 0.22), 0.5, 1.05, w * 0.7, 80);
   }
 
   void _aurora(Canvas canvas, Rect rect) {

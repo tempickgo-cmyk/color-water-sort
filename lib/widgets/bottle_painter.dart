@@ -316,6 +316,26 @@ class BottleRenderer {
       ..rotateZ(angle)
       ..translateByDouble(-BottleGeom.center.dx, -BottleGeom.center.dy, 0, 1);
 
+    // 0) 바닥 그림자와 액체 빛 번짐 (세워져 있을 때만)
+    if (angle == 0) {
+      final b = shape.outer.getBounds().shift(topLeft);
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(b.center.dx, b.bottom + 2), width: b.width * 1.05, height: 9),
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.45)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+      if (segments.isNotEmpty) {
+        final glowColor = waterColor(segments.first.color);
+        canvas.drawOval(
+          Rect.fromLTRB(b.left - 6, b.bottom - b.height * 0.55, b.right + 6, b.bottom + 6),
+          Paint()
+            ..color = glowColor.withValues(alpha: completed ? 0.42 : 0.24)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
+        );
+      }
+    }
+
     // 1) 유리 뒷면 (선택 시 은은한 빛)
     canvas.save();
     canvas.transform(matrix.storage);
@@ -514,13 +534,32 @@ class BottleRenderer {
       canvas.drawLine(const Offset(w - 14, h - 44), const Offset(w / 2, h - 6), facet);
     }
 
-    // 유리 테두리
+    // 유리 두께감: 안쪽 가는 선
+    canvas.drawPath(
+      shape.inner,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..color = Colors.white.withValues(alpha: 0.14),
+    );
+    // 유리 테두리 (양옆 가장자리가 더 밝게 빛나는 유리 느낌)
     canvas.drawPath(
       outer,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
-        ..color = selected ? const Color(0xFFFFE082) : Colors.white.withValues(alpha: 0.6),
+        ..shader = selected
+            ? null
+            : LinearGradient(
+                colors: [
+                  Colors.white.withValues(alpha: 0.85),
+                  Colors.white.withValues(alpha: 0.38),
+                  Colors.white.withValues(alpha: 0.38),
+                  const Color(0xFFC7D2FE).withValues(alpha: 0.8),
+                ],
+                stops: const [0, 0.3, 0.7, 1],
+              ).createShader(b)
+        ..color = selected ? const Color(0xFFFFE082) : Colors.white,
     );
 
     // 입체 입구(림)

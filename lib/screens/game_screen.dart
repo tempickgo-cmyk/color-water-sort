@@ -78,6 +78,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   int _undoLeft = _undoPerLevel;
   int _extraAdded = 0;
   int _hintsFree = _freeHintsPerLevel;
+  int _itemsUsed = 0; // 별점 계산용 (되돌리기·힌트·빈 병)
   int _moves = 0;
   int? _selected;
   bool _loading = true;
@@ -191,6 +192,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _undoLeft = _undoPerLevel;
     _extraAdded = 0;
     _hintsFree = _freeHintsPerLevel;
+    _itemsUsed = 0;
     _moves = 0;
     _selected = null;
     _hint = null;
@@ -431,7 +433,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       barrierDismissible: false,
       barrierColor: Colors.black54,
       transitionDuration: const Duration(milliseconds: 420),
-      pageBuilder: (_, __, ___) => _ClearDialog(level: cleared, reward: reward, moves: _moves),
+      pageBuilder: (_, __, ___) => _ClearDialog(
+          level: cleared, reward: reward, moves: _moves, stars: _itemsUsed == 0 ? 3 : (_itemsUsed <= 2 ? 2 : 1)),
       transitionBuilder: (_, anim, __, child) => ScaleTransition(
         scale: CurvedAnimation(parent: anim, curve: Curves.elasticOut),
         child: FadeTransition(opacity: anim, child: child),
@@ -477,6 +480,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     SoundManager.play(Sfx.undo);
     SoundManager.haptic(HapticKind.light);
     setState(() {
+      _itemsUsed++;
       _bottles = _history.removeLast();
       _undoLeft--;
       _moves = math.max(0, _moves - 1);
@@ -496,6 +500,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     AdHelper.showRewarded(context, onRewardEarned: () {
       if (!mounted) return;
       setState(() {
+        _itemsUsed++;
         _extraAdded++;
         _bottles.add(BottleModel(layers: []));
         for (final snap in _history) {
@@ -548,7 +553,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     SoundManager.play(Sfx.hint);
     SoundManager.haptic(HapticKind.light);
-    setState(() => _hint = (path[0], path[1]));
+    setState(() {
+      _itemsUsed++;
+      _hint = (path[0], path[1]);
+    });
     _hintPulse.repeat(reverse: true);
   }
 
@@ -678,56 +686,98 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   Widget _hud() {
     final special = GameData.isSpecialLevel(_level);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+      child: Column(
         children: [
-          RoundIconButton(
-            icon: Icons.home_rounded,
-            tooltip: '로비로',
-            onTap: _pour != null ? null : () => Navigator.of(context).maybePop(),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                children: [
-                  Text('LEVEL $_level',
-                      key: const ValueKey('game_level'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.5,
-                        shadows: [Shadow(color: Color(0x88000000), offset: Offset(0, 2), blurRadius: 4)],
-                      )),
-                  Text(special ? '★ 스페셜 · 이동 $_moves' : '이동 $_moves',
-                      style: TextStyle(
-                          color: special ? const Color(0xFFFFD54F) : Colors.white70,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700)),
-                ],
-              ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: _glassDeco(radius: 24),
+            child: Row(
+              children: [
+                RoundIconButton(
+                  icon: Icons.home_rounded,
+                  tooltip: '로비로',
+                  onTap: _pour != null ? null : () => Navigator.of(context).maybePop(),
+                ),
+                const Spacer(),
+                Flexible(flex: 3, child: FittedBox(fit: BoxFit.scaleDown, child: CoinPill(coins: _data.coins))),
+                const SizedBox(width: 8),
+                RoundIconButton(
+                  key: const ValueKey('sound_toggle'),
+                  icon: _data.soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                  tooltip: '소리 켜기/끄기',
+                  onTap: () {
+                    _data.setSound(!_data.soundOn);
+                    SoundManager.haptic(HapticKind.select);
+                    if (_data.soundOn) SoundManager.play(Sfx.tap);
+                  },
+                ),
+                const SizedBox(width: 8),
+                RoundIconButton(
+                  key: const ValueKey('game_settings'),
+                  icon: Icons.settings_rounded,
+                  tooltip: '설정',
+                  onTap: () => showSettingsSheet(context),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 10),
-          CoinPill(coins: _data.coins),
-          const SizedBox(width: 8),
-          RoundIconButton(
-            key: const ValueKey('game_settings'),
-            icon: Icons.settings_rounded,
-            tooltip: '설정',
-            onTap: () => showSettingsSheet(context),
+          const SizedBox(height: 8),
+          // 가운데 큰 레벨 제목 (그라데이션 글자 + 빛 번짐)
+          ShaderMask(
+            shaderCallback: (r) => const LinearGradient(
+              colors: [Color(0xFFE0E7FF), Color(0xFFA5B4FC), Color(0xFFF0ABFC)],
+            ).createShader(r),
+            child: Text('LEVEL $_level',
+                key: const ValueKey('game_level'),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 30,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 3,
+                  shadows: [Shadow(color: Color(0xCC6366F1), blurRadius: 18)],
+                )),
+          ),
+          Container(
+            margin: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+            decoration: BoxDecoration(
+              color: special ? const Color(0x33FFD54F) : Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: special ? const Color(0x99FFD54F) : Colors.white24),
+            ),
+            child: Text(special ? '★ 스페셜 스테이지 · 이동 $_moves' : '이동 $_moves',
+                style: TextStyle(
+                    color: special ? const Color(0xFFFFD54F) : Colors.white70,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700)),
           ),
         ],
       ),
     );
   }
 
+  /// 반투명 유리 패널 장식 (상단 바, 하단 아이템 바)
+  static BoxDecoration _glassDeco({double radius = 26}) => BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.white.withValues(alpha: 0.13), Colors.white.withValues(alpha: 0.04)],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        boxShadow: [
+          BoxShadow(color: const Color(0xFF000000).withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 8)),
+          BoxShadow(color: const Color(0xFF6366F1).withValues(alpha: 0.12), blurRadius: 24, spreadRadius: -4),
+        ],
+      );
+
   Widget _itemBar() {
     final noUndo = _undoLeft <= 0;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
+      decoration: _glassDeco(radius: 28),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
@@ -785,6 +835,26 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
+                // 병들 뒤 은은한 스포트라이트
+                Positioned(
+                  left: -40,
+                  right: -40,
+                  top: _topMargin - 40,
+                  bottom: -30,
+                  child: const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          radius: 0.75,
+                          colors: [Color(0x336366F1), Color(0x118B5CF6), Color(0x00000000)],
+                          stops: [0, 0.55, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // 줄마다 유리 선반
+                for (int row = 0; row < (n <= 5 ? 1 : 2); row++) _shelf(row, n),
                 for (int i = 0; i < n; i++) _bottleSlot(i, p, progress),
                 // 힌트: 부을 병 위로 화살표
                 if (hint != null && hint.$2 < n)
@@ -836,6 +906,42 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// 병이 놓인 반짝이는 유리 선반
+  Widget _shelf(int row, int n) {
+    final perRow = _perRow(n);
+    final inRow = row == 0 ? math.min(perRow, n) : n - perRow;
+    final first = _layoutSlot(row * perRow, n);
+    final width = inRow * _slotW - 6;
+    return Positioned(
+      left: first.dx - (_slotW - BottleGeom.width) / 2 + 3,
+      top: first.dy + BottleGeom.height - 2,
+      width: width,
+      height: 16,
+      child: IgnorePointer(
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                const Color(0xFFC7D2FE).withValues(alpha: 0.45),
+                const Color(0xFF6366F1).withValues(alpha: 0.22),
+                const Color(0xFF1E1B4B).withValues(alpha: 0.5),
+              ],
+              stops: const [0, 0.3, 1],
+            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 0.8),
+            boxShadow: [
+              BoxShadow(color: const Color(0xFF818CF8).withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6)),
+              BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 8)),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -908,7 +1014,31 @@ class _ClearDialog extends StatelessWidget {
   final int level;
   final int reward;
   final int moves;
-  const _ClearDialog({required this.level, required this.reward, required this.moves});
+  final int stars;
+  const _ClearDialog({required this.level, required this.reward, required this.moves, required this.stars});
+
+  /// 별이 하나씩 튀어나오는 연출
+  Widget _star(int index, double size) {
+    final on = index < stars;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 500 + index * 220),
+      builder: (context, t, _) {
+        final start = (index * 220) / (500 + index * 220);
+        final v = Interval(start, 1, curve: Curves.elasticOut).transform(t);
+        return Transform.scale(
+          scale: 0.2 + 0.8 * v,
+          child: Icon(
+            Icons.star_rounded,
+            key: on ? ValueKey('star_on_$index') : null,
+            size: size,
+            color: on ? const Color(0xFFFFD54F) : Colors.white.withValues(alpha: 0.18),
+            shadows: on ? const [Shadow(color: Color(0xCCFFB300), blurRadius: 18)] : null,
+          ),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -924,14 +1054,14 @@ class _ClearDialog extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Row(
+                Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 38),
-                    Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 54),
-                    Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 38),
-                  ],
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [_star(0, 42), _star(1, 60), _star(2, 42)],
                 ),
+                const SizedBox(height: 2),
+                Text(stars == 3 ? '아이템 없이 완벽하게!' : '아이템 없이 풀면 별 3개',
+                    style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 ShaderMask(
                   shaderCallback: (r) =>
