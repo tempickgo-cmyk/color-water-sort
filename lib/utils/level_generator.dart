@@ -46,13 +46,16 @@ class LevelGenerator {
   static const int _cap = BottleModel.maxCapacity;
 
   /// 레벨별 색 개수 (난이도)
+  /// 10차: 병을 더 많이. 레벨 46부터 9색(병 11개), 71부터 10색(병 12개)
   static int colorCountFor(int level) {
     if (level <= 2) return 3;
-    if (level <= 5) return 4;
-    if (level <= 12) return 5;
-    if (level <= 25) return 6;
-    if (level <= 45) return 7;
-    return 8;
+    if (level <= 4) return 4;
+    if (level <= 10) return 5;
+    if (level <= 18) return 6;
+    if (level <= 30) return 7;
+    if (level <= 45) return 8;
+    if (level <= 70) return 9;
+    return 10;
   }
 
   /// 같은 레벨은 항상 같은 퍼즐이 나오도록 레벨 번호를 시드로 씁니다.
@@ -347,7 +350,7 @@ class LevelGenerator {
   static const int dailyColors = 6;
 
   /// 8차 타임어택: [stage] 번째 판 (0부터). 색 4개에서 시작해 두 판마다 하나씩, 8개까지
-  static int timeAttackColors(int stage) => min(4 + stage ~/ 2, 8);
+  static int timeAttackColors(int stage) => min(4 + stage ~/ 2, 10);
   static List<BottleModel> generateTimeAttack((int, int) stageSeed) {
     final (stage, seed) = stageSeed;
     return _generate(timeAttackColors(stage), seed * 131 + stage * 977 + 7, 200000 + seed + stage * 13);

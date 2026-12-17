@@ -139,13 +139,15 @@ class GameScreen extends StatefulWidget {
 }
 
 /// 붓기 시간. 설정의 붓기 속도(0 느리게·1 보통·2 빠르게)를 따름. 기본은 느리게.
-/// 느리게: 1칸 약 3.1초, 4칸 약 4.6초 (물줄기 1.6초~3초) / 보통: 7차 처음 값 / 빠르게: 더 짧게
+/// 10차: 한 단계씩 더 느리게.
+/// 느리게: 1칸 약 4.9초, 4칸 약 7.3초 (물줄기 2.7초~5.1초)
+/// 보통: 9차의 '느리게' (물줄기 1.6초~3초) / 빠르게: 9차의 '보통' (물줄기 0.9초~1.8초)
 class GameScreenTiming {
   static const speedNames = ['느리게', '보통', '빠르게'];
-  static const _move = [820, 480, 340]; // 들어 올려 옮기고 기울이기
-  static const _pourBase = [1100, 600, 400]; // 물줄기 기본 시간
-  static const _pourPerUnit = [475, 300, 200]; // 한 칸마다 더하는 시간
-  static const _back = [760, 460, 320]; // 제자리로 돌아오기
+  static const _move = [1150, 820, 480]; // 들어 올려 옮기고 기울이기
+  static const _pourBase = [1900, 1100, 600]; // 물줄기 기본 시간
+  static const _pourPerUnit = [800, 475, 300]; // 한 칸마다 더하는 시간
+  static const _back = [1000, 760, 460]; // 제자리로 돌아오기
 
   static int get speed => GameData.instance.pourSpeed.clamp(0, 2);
   static int get moveMs => _move[speed];
@@ -257,6 +259,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   late final AnimationController _aura = AnimationController(vsync: this, duration: const Duration(seconds: 6))
     ..repeat();
   final ValueNotifier<Duration> _fxClock = ValueNotifier(Duration.zero);
+
+  /// 10차: 가운데 큰 병이 다 차서 폭죽처럼 터지며 날아가기 시작한 때
+  Duration? _goalLaunch;
+  static const int _goalChargeMs = 600;
+  static const int _goalFlyMs = 900;
   Duration _fxBase = Duration.zero;
   final Map<int, Duration> _corkStart = {};
   final List<ParticleBurst> _bursts = [];
@@ -632,6 +639,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _trophyOrder.clear();
     _launched.clear();
     _landedAt.clear();
+    _goalLaunch = null;
     _texts.clear();
     _combo = 0;
     _lastCompleteMove = -10;
@@ -864,7 +872,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   double get _pourT => ((_pourCtrl.value - _moveEnd) / (_pourEnd - _moveEnd)).clamp(0.0, 1.0);
 
   /// 물이 옮겨진 비율 0..1: 물줄기가 닿은 뒤 천천히 시작해 고르게 흐르다 부드럽게 끝남
-  double get _pourProgress => Curves.easeInOutSine.transform(((_pourT - 0.07) / 0.86).clamp(0.0, 1.0));
+  double get _pourProgress {
+    // 10차: 가운데서 확 빨라지지 않게, 거의 일정한 빠르기로 차오름 (양 끝만 부드럽게)
+    final u = ((_pourT - 0.07) / 0.86).clamp(0.0, 1.0);
+    return 0.65 * u + 0.35 * Curves.easeInOutSine.transform(u);
+  }
 
   /// 지금 흐르는 세기 0..1 (물줄기 굵기, 수면 출렁임)
   double get _pourFlow {
@@ -1069,7 +1081,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final flying = _flyStart.values.any((s) => now < s + _flyDuration);
     final landing = _landedAt.values.any((s) => now - s < const Duration(milliseconds: 600));
     final unblocking = _unblocked.values.any((u) => now - u.$1 < _unblockDuration);
-    if (_bursts.isEmpty && !corksRunning && !flying && !landing && !unblocking && _texts.isEmpty) _fxTicker.stop();
+    final launching = _goalLaunch != null && now - _goalLaunch! < const Duration(milliseconds: 2200);
+    if (_bursts.isEmpty && !corksRunning && !flying && !landing && !unblocking && !launching && _texts.isEmpty) {
+      _fxTicker.stop();
+    }
   }
 
   /// 진열대 칸 가운데 (보드 좌표)
@@ -1144,6 +1159,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     await Future<void>.delayed(wait);
     if (!mounted) return;
+    if (_spec.goal) {
+      await _launchGoal();
+      if (!mounted) return;
+    }
     SoundManager.play(Sfx.win);
     SoundManager.haptic(HapticKind.heavy);
     // 화면 전체 꽃가루
@@ -2020,6 +2039,56 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     );
   }
 
+  /// 10차: 꽉 찬 큰 병이 부르르 떨며 빛나다가 '팡' 폭죽처럼 터지며 하늘로 날아감
+  Future<void> _launchGoal() async {
+    final center = _goalTopLeft + Offset(GoalVesselPainter.size.width / 2, GoalVesselPainter.size.height * 0.58);
+    final colors = [
+      for (final i in _trophyOrder)
+        if (i < _bottles.length && _bottles[i].isCompleted) _bottles[i].layers.first
+    ];
+    if (colors.isEmpty) colors.add(3);
+    setState(() => _goalLaunch = _fxClock.value);
+    _startFx();
+    SoundManager.play(Sfx.sparkle);
+    SoundManager.haptic(HapticKind.medium);
+    await Future<void>.delayed(const Duration(milliseconds: _goalChargeMs));
+    if (!mounted) return;
+    // 팡! 병 자리에서 크게 터짐
+    final now = _fxClock.value;
+    SoundManager.play(Sfx.jackpot);
+    SoundManager.haptic(HapticKind.heavy);
+    Future<void>.delayed(const Duration(milliseconds: 120), () => SoundManager.play(Sfx.whoosh));
+    for (int k = 0; k < 6; k++) {
+      _bursts.add(ParticleBurst.around(
+        center + Offset.fromDirection(k * math.pi / 3, k == 0 ? 0 : 26),
+        waterColor(colors[k % colors.length]),
+        now + Duration(milliseconds: k * 50),
+        count: 42,
+        speed: 380,
+        life: const Duration(milliseconds: 1300),
+        seed: _level * 31 + k,
+      ));
+    }
+    // 날아간 병이 하늘 높이에서 폭죽으로 한 번 더 터짐
+    final skyY = math.max(60.0, center.dy - 320);
+    for (int k = 0; k < 3; k++) {
+      _bursts.add(ParticleBurst.around(
+        Offset(center.dx + (k - 1) * 120, skyY + (k == 1 ? -30 : 20)),
+        waterColor(colors[(k + 1) % colors.length]),
+        now + Duration(milliseconds: 560 + k * 200),
+        count: 48,
+        speed: 320,
+        life: const Duration(milliseconds: 1400),
+        seed: _level * 37 + k,
+      ));
+      Future<void>.delayed(Duration(milliseconds: 560 + k * 200), () {
+        if (mounted) SoundManager.play(k.isEven ? Sfx.sparkle : Sfx.combo);
+      });
+    }
+    _startFx();
+    await Future<void>.delayed(const Duration(milliseconds: 1250));
+  }
+
   /// 가운데 큰 목표 병: 완성된 색이 날아와 모이고 퐁이가 떠오름
   Widget _goalVessel() {
     final now = _fxClock.value;
@@ -2040,16 +2109,46 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       width: GoalVesselPainter.size.width,
       height: GoalVesselPainter.size.height,
       child: IgnorePointer(
-        child: CustomPaint(
-          painter: GoalVesselPainter(
-            shape: _boss ? 2 : (_level.isEven ? 0 : 1),
-            emblem: regionForLevel(_level).index,
-            accent: regionForLevel(_level).accent,
-            colors: [for (final i in landed) _bottles[i].layers.first],
-            slots: math.max(1, _treasureSlots),
-            level: level / math.max(1, _treasureSlots),
-            clock: now.inMilliseconds / 1000,
+        child: _launchTransform(
+          now,
+          CustomPaint(
+            painter: GoalVesselPainter(
+              shape: _boss ? 2 : (_level.isEven ? 0 : 1),
+              emblem: regionForLevel(_level).index,
+              accent: regionForLevel(_level).accent,
+              colors: [for (final i in landed) _bottles[i].layers.first],
+              slots: math.max(1, _treasureSlots),
+              level: level / math.max(1, _treasureSlots),
+              clock: now.inMilliseconds / 1000,
+            ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 터지기 전엔 부르르 떨며 커지고, 터진 뒤엔 빙글 돌며 위로 날아가 사라짐
+  Widget _launchTransform(Duration now, Widget child) {
+    final start = _goalLaunch;
+    if (start == null) return child;
+    final t = (now - start).inMilliseconds.toDouble();
+    if (t < _goalChargeMs) {
+      final c = t / _goalChargeMs;
+      return Transform.translate(
+        offset: Offset(math.sin(t * 0.11) * 4 * c, 0),
+        child: Transform.scale(scale: 1 + 0.08 * Curves.easeIn.transform(c), child: child),
+      );
+    }
+    final u = ((t - _goalChargeMs) / _goalFlyMs).clamp(0.0, 1.0);
+    if (u >= 1) return const SizedBox.shrink();
+    final e = Curves.easeInCubic.transform(u);
+    return Opacity(
+      opacity: (1 - u * u).clamp(0.0, 1.0),
+      child: Transform.translate(
+        offset: Offset(0, -620 * e),
+        child: Transform.rotate(
+          angle: 0.35 * e,
+          child: Transform.scale(scale: 1.08 - 0.45 * e, child: child),
         ),
       ),
     );

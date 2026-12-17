@@ -193,6 +193,10 @@ class _SkinShape {
         BottleSkin.vase => 28,
         BottleSkin.potion => 28,
         BottleSkin.hourglass => 34,
+        BottleSkin.bell => 30,
+        BottleSkin.lantern => 28,
+        BottleSkin.rocket => 28,
+        BottleSkin.crystal => 30,
       };
 
   /// 붓는 쪽 입구 끝(병 기준 좌표)
@@ -351,6 +355,40 @@ class _SkinShape {
             return 12 + 14 * math.pow(1 - u * u, 0.9).toDouble();
           }
           return 26 - 3 * Curves.easeIn.transform((y - 168) / 8);
+        }, top, h - 2, i);
+      case BottleSkin.bell:
+        // 10차: 종 병. 가는 목에서 아래로 갈수록 넓게 퍼지는 종 모양
+        return _revolve((y) {
+          if (y < 26) return 14.0;
+          final u = ((y - 26) / 146).clamp(0.0, 1.0);
+          return 14 + 15 * math.pow(u, 0.72).toDouble();
+        }, top, h - 2, i);
+      case BottleSkin.lantern:
+        // 10차: 등불 병. 짧은 목 + 둥근 어깨 + 살짝 배부른 통 + 둥근 바닥
+        return _revolve((y) {
+          if (y < 24) return 13.0;
+          if (y < 42) return 13 + 14 * math.sin(math.pi / 2 * (y - 24) / 18);
+          if (y < 162) return 27 + 1.2 * math.sin(math.pi * (y - 42) / 120);
+          final u = (y - 162) / 14;
+          return 27 - 9 * u * u;
+        }, top, h - 2, i);
+      case BottleSkin.rocket:
+        // 10차: 로켓 병. 원통 몸통 + 아래쪽에 퍼지는 날개
+        return _revolve((y) {
+          if (y < 24) return 13.0;
+          if (y < 52) return 13 + 9 * Curves.easeOut.transform((y - 24) / 28);
+          if (y < 136) return 22.0;
+          if (y < 168) return 22 + 7 * Curves.easeIn.transform((y - 136) / 32);
+          return 29.0;
+        }, top, h - 2, i);
+      case BottleSkin.crystal:
+        // 10차: 크리스탈 병. 깎은 보석처럼 각진 어깨와 바닥
+        return _revolve((y) {
+          if (y < 26) return 13.0;
+          if (y < 46) return 13 + 14 * (y - 26) / 20;
+          if (y < 140) return 27.0;
+          if (y < 166) return 27 - 9 * (y - 140) / 26;
+          return 18 - 6 * (y - 166) / 10;
         }, top, h - 2, i);
     }
   }
@@ -1007,6 +1045,26 @@ class BottleRenderer {
         _sparkle(canvas, const Offset(w / 2 - 15, 140), 3.6, Colors.white.withValues(alpha: 0.7));
       case BottleSkin.star:
         _sparkle(canvas, const Offset(w / 2 + 3, 118), 3.2, Colors.white.withValues(alpha: 0.7));
+      case BottleSkin.bell:
+        // 종 아래 금테
+        final r = Rect.fromCenter(center: const Offset(w / 2, 171), width: 50, height: 3);
+        canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.5)), _goldPaint(r));
+        _sparkle(canvas, const Offset(w / 2 + 12, 128), 3.0, Colors.white.withValues(alpha: 0.6));
+      case BottleSkin.lantern:
+        // 등불 틀: 위아래 금테
+        for (final y in [41.0, 165.0]) {
+          final r = Rect.fromCenter(center: Offset(w / 2, y), width: y < 100 ? 50 : 48, height: 3.2);
+          canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.6)), _goldPaint(r));
+        }
+      case BottleSkin.rocket:
+        // 날개 쪽 빨간 띠와 작은 창 테두리
+        final band = Rect.fromCenter(center: const Offset(w / 2, 150), width: 50, height: 3);
+        canvas.drawRRect(RRect.fromRectAndRadius(band, const Radius.circular(1.5)),
+            Paint()..color = const Color(0xFFEF4444).withValues(alpha: 0.85));
+        _sparkle(canvas, const Offset(w / 2 - 10, 70), 2.8, Colors.white.withValues(alpha: 0.6));
+      case BottleSkin.crystal:
+        _sparkle(canvas, const Offset(w / 2 + 12, 60), 4.0, Colors.white.withValues(alpha: 0.8));
+        _sparkle(canvas, const Offset(w / 2 - 13, 150), 2.8, Colors.white.withValues(alpha: 0.6));
       default:
         break;
     }

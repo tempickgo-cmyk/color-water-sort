@@ -76,7 +76,8 @@ def pour(dur, seed):
     fade = np.minimum(1, t/0.03)*np.minimum(1, (dur - t)/0.08)
     return x*fade
 
-durs = {'pour': 0.9, 'pour2': 1.2, 'pour3': 1.5, 'pour4': 1.8}
+# 10차: 속도 단계를 하나씩 내림. 보통 = 9차의 느리게 길이
+durs = {'pour': 1.575, 'pour2': 2.05, 'pour3': 2.525, 'pour4': 3.0}
 for i, (name, d) in enumerate(durs.items()):
     save(name, pour(d, 700 + i), 0.8)
 
@@ -131,10 +132,10 @@ for st, fr in [(0, 1318.5), (0.12, 1760.0)]:
 save('mission', x, 0.75)
 
 # 7차 추가: 붓기 속도 설정(느리게·빠르게)에 맞춘 물소리. 길이는 GameScreenTiming 과 같음
-slow = {'pour_slow1': 1.575, 'pour_slow2': 2.05, 'pour_slow3': 2.525, 'pour_slow4': 3.0}
+slow = {'pour_slow1': 2.7, 'pour_slow2': 3.5, 'pour_slow3': 4.3, 'pour_slow4': 5.1}  # 10차 느리게
 for i, (name, d) in enumerate(slow.items()):
     save(name, pour(d, 800 + i), 0.8)
-fast = {'pour_fast1': 0.6, 'pour_fast2': 0.8, 'pour_fast3': 1.0, 'pour_fast4': 1.2}
+fast = {'pour_fast1': 0.9, 'pour_fast2': 1.2, 'pour_fast3': 1.5, 'pour_fast4': 1.8}  # 10차 빠르게 = 9차 보통
 for i, (name, d) in enumerate(fast.items()):
     save(name, pour(d, 900 + i), 0.8)
 print('ok')

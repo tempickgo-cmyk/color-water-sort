@@ -44,7 +44,7 @@ Future<void> _solve(WidgetTester tester, List<BottleModel> level) async {
     await _pour(tester, path[k], path[k + 1]);
     expect(tester.takeException(), isNull);
   }
-  await _settle(tester, frames: 30);
+  await _settle(tester, frames: 55); // 10차: 큰 병 폭죽 연출까지 기다림
 }
 
 Future<void> _playLevel(WidgetTester tester, int level) async {
@@ -244,19 +244,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('set_notif')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.notifOn, isFalse);
-    expect(GameScreenTiming.pourMsFor(1, 1), 900);
-    expect(GameScreenTiming.pourMsFor(4, 1), 1800);
-    // 붓기 속도: 느리게를 누르면 물줄기가 1칸 약 1.6초, 4칸 3초
+    expect(GameScreenTiming.pourMsFor(1, 2), 900);
+    expect(GameScreenTiming.pourMsFor(4, 2), 1800);
+    // 붓기 속도: 느리게를 누르면 물줄기가 1칸 2.7초, 4칸 5.1초 (10차)
     await tester.tap(find.byKey(const ValueKey('set_speed_0')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.pourSpeed, 0);
-    expect(GameScreenTiming.pourMsFor(1), 1575);
-    expect(GameScreenTiming.pourMsFor(4), 3000);
-    expect(GameScreenTiming.moveMs, greaterThan(800));
+    expect(GameScreenTiming.pourMsFor(1), 2700);
+    expect(GameScreenTiming.pourMsFor(4), 5100);
+    expect(GameScreenTiming.moveMs, greaterThan(1100));
     await tester.tap(find.byKey(const ValueKey('set_speed_2')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.pourSpeed, 2);
-    expect(GameScreenTiming.pourMsFor(4), lessThan(1800));
+    expect(GameScreenTiming.pourMsFor(4), 1800);
     expect(tester.takeException(), isNull);
   });
 

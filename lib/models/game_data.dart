@@ -688,7 +688,7 @@ class GameData extends ChangeNotifier {
     notifOn = true;
     notifAsked = true; // 테스트 중엔 알림 안내 창을 띄우지 않음
     timeAttackBest = 0;
-    pourSpeed = 1; // 예전 테스트는 '보통' 속도 기준 (앱 기본값은 '느리게')
+    pourSpeed = 2; // 예전 테스트는 9차 '보통' 속도 기준 (10차의 '빠르게'와 같음, 앱 기본값은 '느리게')
   }
 }
 

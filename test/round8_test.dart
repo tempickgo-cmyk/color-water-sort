@@ -48,7 +48,7 @@ Future<void> _solve(WidgetTester tester, List<BottleModel> level) async {
     await _pour(tester, path[k], path[k + 1]);
     expect(tester.takeException(), isNull);
   }
-  await _settle(tester, frames: 30);
+  await _settle(tester, frames: 55); // 큰 병 폭죽 연출까지 기다림
 }
 
 Future<void> _playLevel(WidgetTester tester, int level) async {
@@ -188,7 +188,7 @@ void main() {
       expect(HintSolver.solveInput(SolveInput.of(board)), isNotEmpty);
     }
     expect(LevelGenerator.timeAttackColors(0), 4);
-    expect(LevelGenerator.timeAttackColors(30), 8);
+    expect(LevelGenerator.timeAttackColors(30), 10);
     expect(GameData.instance.recordTimeAttack(3), isTrue);
     expect(GameData.instance.recordTimeAttack(2), isFalse);
     expect(GameData.instance.timeAttackBest, 3);

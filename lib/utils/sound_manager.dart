@@ -6,7 +6,7 @@ import '../models/game_data.dart';
 /// 효과음 목록 (assets/sounds/ 안의 파일 이름)
 enum Sfx {
   select('select.mp3'), // 병 고르기
-  pour('pour.mp3'), // 물 붓기 1칸 (0.9초, 붓는 길이에 맞춘 물소리)
+  pour('pour.mp3'), // 물 붓기 1칸 (보통 속도, 붓는 길이에 맞춘 물소리)
   corkPop('cork_pop.mp3'), // 병 완성, 마개 '퐁'
   win('win.mp3'), // 스테이지 클리어
   tap('tap.mp3'), // 버튼

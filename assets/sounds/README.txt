@@ -17,7 +17,8 @@ whoosh.mp3   완성된 병이 위로 날아오를 때
 sparkle.mp3  보물로 변신할 때 반짝반짝
 treasure.mp3 보물이 진열대에 들어갈 때
 combo.mp3    연속으로 병을 완성했을 때
-pour2.mp3, pour3.mp3, pour4.mp3  2칸, 3칸, 4칸 붓기 (1.2초, 1.5초, 1.8초. 붓는 시간과 같은 길이)
+pour2.mp3, pour3.mp3, pour4.mp3  2칸, 3칸, 4칸 붓기 ('보통' 속도의 물줄기 길이와 같음. 10차: 1칸 1.6초 ~ 4칸 3초)
+pour_slow1~4.mp3 '느리게'(기본값) 붓기 2.7초~5.1초, pour_fast1~4.mp3 '빠르게' 붓기 0.9초~1.8초
 select2.mp3  병 고르기 (물방울 '똑', select.mp3와 번갈아)
 splash.mp3   물을 다 옮기고 수면이 '찰랑'
 
