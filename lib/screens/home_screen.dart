@@ -54,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _play() => _open(GameScreen(adsEnabled: widget.adsEnabled));
 
   Future<void> _playChallenge() => _open(GameScreen(adsEnabled: widget.adsEnabled, dailyChallenge: true));
+  Future<void> _playTimeAttack() => _open(GameScreen(adsEnabled: widget.adsEnabled, timeAttack: true));
 
   /// 룰렛을 닫은 뒤, 아직 남은 회전이 있으면 알림을 한 번 권함
   Future<void> _openRoulette() async {
@@ -200,14 +201,20 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ],
                 ),
                 const Spacer(flex: 2),
-                // 타이틀 로고
-                AnimatedBuilder(
-                  animation: _float,
-                  builder: (context, child) => Transform.translate(
-                    offset: Offset(0, -8 * Curves.easeInOut.transform(_float.value)),
-                    child: child,
+                // 타이틀 로고 (작은 화면에서는 로고가 줄어들어 버튼이 모두 들어감)
+                Flexible(
+                  flex: 12,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: AnimatedBuilder(
+                      animation: _float,
+                      builder: (context, child) => Transform.translate(
+                        offset: Offset(0, -8 * Curves.easeInOut.transform(_float.value)),
+                        child: child,
+                      ),
+                      child: _TitleLogo(skin: data.skin, accent: data.theme.accent),
+                    ),
                   ),
-                  child: _TitleLogo(skin: data.skin, accent: data.theme.accent),
                 ),
                 const Spacer(flex: 2),
                 // 현재 레벨
@@ -289,6 +296,33 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       onTap: () => _openShop(1),
                     ),
                   ],
+                ),
+                const SizedBox(height: 14),
+                // 8차: 타임어택
+                Button3D(
+                  key: const ValueKey('time_attack_button'),
+                  onTap: _playTimeAttack,
+                  color: const Color(0xFFE11D48),
+                  shadowColor: const Color(0xFF881337),
+                  height: 54,
+                  width: 296,
+                  depth: 6,
+                  radius: BorderRadius.circular(20),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.timer_rounded, color: Colors.white, size: 24),
+                      const SizedBox(width: 6),
+                      const Text('타임어택',
+                          style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+                      if (data.timeAttackBest > 0) ...[
+                        const SizedBox(width: 8),
+                        Text('최고 ${data.timeAttackBest}판',
+                            style:
+                                const TextStyle(color: Color(0xFFFFE4E6), fontSize: 13, fontWeight: FontWeight.w800)),
+                      ],
+                    ],
+                  ),
                 ),
                 const Spacer(flex: 3),
               ],

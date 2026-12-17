@@ -145,9 +145,11 @@ class RegionPainter extends CustomPainter {
     }
     // 물고기 떼 (먼 것은 위, 가까운 것은 아래)
     _fishSchool(canvas, Offset(_wrapX(0.1, 0.5, w, margin: 120), h * 0.29), 14, 5.5,
-        const Color(0xFF7DD3FC).withValues(alpha: 0.28), seed: 3);
+        const Color(0xFF7DD3FC).withValues(alpha: 0.28),
+        seed: 3);
     _fishSchool(canvas, Offset(w - _wrapX(0.55, 0.35, w, margin: 120), h * 0.78), 9, 7,
-        const Color(0xFF0C4A6E).withValues(alpha: 0.55), seed: 9, left: true);
+        const Color(0xFF0C4A6E).withValues(alpha: 0.55),
+        seed: 9, left: true);
     // 모래 바닥
     final sand = Path()..moveTo(0, h);
     for (double x = 0; x <= w; x += 10) {
@@ -172,8 +174,8 @@ class RegionPainter extends CustomPainter {
     _coral(canvas, Offset(w * 0.79, h * 0.89), 56, const Color(0xFFF472B6), 4);
     for (final (x, r, c) in [(0.28, 16.0, const Color(0xFFFDBA74)), (0.7, 20.0, const Color(0xFF5EEAD4))]) {
       final o = Offset(w * x, h * 0.875);
-      canvas.drawArc(Rect.fromCircle(center: o, radius: r), math.pi, math.pi, true,
-          Paint()..color = c.withValues(alpha: 0.45));
+      canvas.drawArc(
+          Rect.fromCircle(center: o, radius: r), math.pi, math.pi, true, Paint()..color = c.withValues(alpha: 0.45));
       canvas.drawArc(
           Rect.fromCircle(center: o, radius: r * 0.6),
           math.pi,
@@ -199,7 +201,8 @@ class RegionPainter extends CustomPainter {
     }
     // 위쪽을 지나가는 큰 물고기
     final fx = _wrapX(0.3, 1, w, margin: 80);
-    _fish(canvas, Offset(fx, h * 0.31 + 6 * math.sin(_a * 4)), 15, const Color(0xFFFDE68A).withValues(alpha: 0.5), false);
+    _fish(
+        canvas, Offset(fx, h * 0.31 + 6 * math.sin(_a * 4)), 15, const Color(0xFFFDE68A).withValues(alpha: 0.5), false);
     // 올라가는 거품
     final r = math.Random(11);
     final bubble = Paint()
@@ -290,7 +293,8 @@ class RegionPainter extends CustomPainter {
       final shift = t * (20 + layer * 30);
       final p = Path()..moveTo(0, h);
       for (double x = 0; x <= w; x += 8) {
-        p.lineTo(x, base - 18 * math.sin((x + shift) / (70 - layer * 12) + layer * 2) - 10 * math.sin((x + shift) / 23));
+        p.lineTo(
+            x, base - 18 * math.sin((x + shift) / (70 - layer * 12) + layer * 2) - 10 * math.sin((x + shift) / 23));
       }
       p
         ..lineTo(w, h)
@@ -319,8 +323,8 @@ class RegionPainter extends CustomPainter {
       canvas.drawRect(
         r,
         Paint()
-          ..shader = const LinearGradient(colors: [Color(0xFF1C1307), Color(0xFF3F2A12), Color(0xFF1C1307)])
-              .createShader(r),
+          ..shader =
+              const LinearGradient(colors: [Color(0xFF1C1307), Color(0xFF3F2A12), Color(0xFF1C1307)]).createShader(r),
       );
     }
     // 위쪽 잎사귀 차양

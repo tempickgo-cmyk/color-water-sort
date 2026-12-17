@@ -44,6 +44,7 @@ class GameData extends ChangeNotifier {
   static const _kNotif = 'water_sort_notif_on';
   static const _kNotifAsked = 'water_sort_notif_asked';
   static const _kPourSpeed = 'water_sort_pour_speed';
+  static const _kTaBest = 'water_sort_time_attack_best';
 
   /// 보스 격파 보상
   static const int bossCoins = 500;
@@ -123,6 +124,9 @@ class GameData extends ChangeNotifier {
   /// 붓기 속도: 0 느리게(기본), 1 보통, 2 빠르게
   int pourSpeed = 0;
 
+  /// 8차: 타임어택 최고 기록 (한 번에 깬 판 수)
+  int timeAttackBest = 0;
+
   /// 테스트에서 날짜를 바꿔 볼 수 있게
   @visibleForTesting
   static DateTime Function() now = DateTime.now;
@@ -176,6 +180,7 @@ class GameData extends ChangeNotifier {
       tutorialDone = (p.getBool(_kTutorial) ?? false) || (p.getInt(_kLevel) ?? 1) > 1;
       notifOn = p.getBool(_kNotif) ?? true;
       pourSpeed = (p.getInt(_kPourSpeed) ?? 0).clamp(0, 2);
+      timeAttackBest = math.max(0, p.getInt(_kTaBest) ?? 0);
       notifAsked = p.getBool(_kNotifAsked) ?? false;
       if (level < 1) level = 1;
       if (coins < 0) coins = 0;
@@ -248,6 +253,7 @@ class GameData extends ChangeNotifier {
     await p.setBool(_kTutorial, tutorialDone);
     await p.setBool(_kNotif, notifOn);
     await p.setInt(_kPourSpeed, pourSpeed);
+    await p.setInt(_kTaBest, timeAttackBest);
     await p.setBool(_kNotifAsked, notifAsked);
   }
 
@@ -601,6 +607,15 @@ class GameData extends ChangeNotifier {
     _changed();
   }
 
+  /// 타임어택 기록 저장. 새 최고 기록이면 true
+  bool recordTimeAttack(int boards) {
+    if (boards <= timeAttackBest) return false;
+    timeAttackBest = boards;
+    _save();
+    notifyListeners();
+    return true;
+  }
+
   void setPourSpeed(int v) {
     pourSpeed = v.clamp(0, 2);
     _changed();
@@ -672,6 +687,7 @@ class GameData extends ChangeNotifier {
     tutorialDone = true; // 예전 테스트는 튜토리얼 없이
     notifOn = true;
     notifAsked = true; // 테스트 중엔 알림 안내 창을 띄우지 않음
+    timeAttackBest = 0;
     pourSpeed = 1; // 예전 테스트는 '보통' 속도 기준 (앱 기본값은 '느리게')
   }
 }

@@ -4,15 +4,13 @@ import 'package:color_water_sort/utils/level_generator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('힌트 경로를 따라가면 레벨 1~150이 모두 풀림 (얼음·자물쇠·보스 포함)', () {
+  test('힌트 경로를 따라가면 레벨 1~150이 모두 풀림 (모든 장치 포함)', () {
     for (int level = 1; level <= 150; level++) {
       final bottles = LevelGenerator.generateLevel(level);
       final path = HintSolver.solveInput(SolveInput.of(bottles));
       expect(path, isNotEmpty, reason: 'level $level');
       for (int k = 0; k < path.length; k += 2) {
-        final to = bottles[path[k + 1]];
-        expect(bottles[path[k]].pourInto(to), greaterThan(0), reason: 'level $level move $k');
-        if (to.isCompleted) BottleModel.onBottleCompleted(bottles, to.topColor!);
+        expect(BottleModel.move(bottles, path[k], path[k + 1]), isNotNull, reason: 'level $level move $k');
       }
       expect(bottles.every((b) => b.isEmpty || b.isCompleted), isTrue, reason: 'level $level');
     }

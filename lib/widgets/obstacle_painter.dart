@@ -146,7 +146,8 @@ class ObstaclePainter extends CustomPainter {
         canvas.translate(p.dx, p.dy);
         canvas.rotate(ang);
         final link = RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset.zero, width: 13, height: (t ~/ step).isEven ? 7 : 3.5), const Radius.circular(4));
+            Rect.fromCenter(center: Offset.zero, width: 13, height: (t ~/ step).isEven ? 7 : 3.5),
+            const Radius.circular(4));
         canvas.drawRRect(link, Paint()..color = const Color(0xFF475569).withValues(alpha: a));
         canvas.drawRRect(
             link,
@@ -164,17 +165,22 @@ class ObstaclePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4
       ..color = const Color(0xFFE2E8F0).withValues(alpha: a);
-    canvas.drawArc(Rect.fromCenter(center: c.translate(0, -10), width: 18, height: 20), math.pi, math.pi, false, shackle);
+    canvas.drawArc(
+        Rect.fromCenter(center: c.translate(0, -10), width: 18, height: 20), math.pi, math.pi, false, shackle);
     canvas.drawLine(c.translate(-9, -10), c.translate(-9, -3), shackle);
     canvas.drawLine(c.translate(9, -10), c.translate(9, -3), shackle);
-    final body = RRect.fromRectAndRadius(Rect.fromCenter(center: c.translate(0, 6), width: 30, height: 24), const Radius.circular(6));
+    final body = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: c.translate(0, 6), width: 30, height: 24), const Radius.circular(6));
     canvas.drawRRect(
         body,
         Paint()
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color.lerp(key, Colors.white, 0.35)!.withValues(alpha: a), Color.lerp(key, Colors.black, 0.25)!.withValues(alpha: a)],
+            colors: [
+              Color.lerp(key, Colors.white, 0.35)!.withValues(alpha: a),
+              Color.lerp(key, Colors.black, 0.25)!.withValues(alpha: a)
+            ],
           ).createShader(body.outerRect));
     canvas.drawRRect(
         body,
@@ -190,5 +196,9 @@ class ObstaclePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant ObstaclePainter old) =>
-      old.frozen != frozen || old.lockColor != lockColor || old.fade != fade || old.shimmer != shimmer || old.skin != skin;
+      old.frozen != frozen ||
+      old.lockColor != lockColor ||
+      old.fade != fade ||
+      old.shimmer != shimmer ||
+      old.skin != skin;
 }

@@ -26,7 +26,8 @@ class _MissionsSheetState extends State<_MissionsSheet> {
   late int _tab = widget.initialTab;
 
   void _snack(String text) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
   }
 
   @override
@@ -118,8 +119,7 @@ class _MissionsSheetState extends State<_MissionsSheet> {
   List<Widget> _missions(GameData data) {
     final missions = data.todayMissions;
     return [
-      const Text('날마다 새 미션 3개가 나와요. 모두 끝내면 보너스!',
-          style: TextStyle(color: Colors.white60, fontSize: 13)),
+      const Text('날마다 새 미션 3개가 나와요. 모두 끝내면 보너스!', style: TextStyle(color: Colors.white60, fontSize: 13)),
       const SizedBox(height: 10),
       for (int i = 0; i < missions.length; i++) _missionCard(data, i, missions[i]),
       const SizedBox(height: 6),
@@ -138,7 +138,9 @@ class _MissionsSheetState extends State<_MissionsSheet> {
         color: Colors.white.withValues(alpha: done && !claimed ? 0.14 : 0.07),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-            color: done && !claimed ? const Color(0xFFFFD54F).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.12)),
+            color: done && !claimed
+                ? const Color(0xFFFFD54F).withValues(alpha: 0.8)
+                : Colors.white.withValues(alpha: 0.12)),
       ),
       child: Row(
         children: [
@@ -258,7 +260,8 @@ class _MissionsSheetState extends State<_MissionsSheet> {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: can ? 0.14 : 0.07),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: can ? const Color(0xFFFFD54F).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.12)),
+        border: Border.all(
+            color: can ? const Color(0xFFFFD54F).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.12)),
       ),
       child: Row(
         children: [
@@ -301,7 +304,8 @@ class _MissionsSheetState extends State<_MissionsSheet> {
                     value: frac,
                     minHeight: 7,
                     backgroundColor: Colors.black.withValues(alpha: 0.35),
-                    valueColor: AlwaysStoppedAnimation(reached >= a.tiers.length ? tierColors.last : const Color(0xFFA78BFA)),
+                    valueColor:
+                        AlwaysStoppedAnimation(reached >= a.tiers.length ? tierColors.last : const Color(0xFFA78BFA)),
                   ),
                 ),
                 const SizedBox(height: 3),

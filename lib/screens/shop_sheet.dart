@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/cosmetics.dart';
 import '../models/game_data.dart';
+import '../widgets/skin_aura.dart';
 import '../utils/ad_helper.dart';
 import '../utils/sound_manager.dart';
 import '../widgets/bottle_painter.dart';
@@ -49,14 +50,18 @@ class _ShopSheet extends StatefulWidget {
   State<_ShopSheet> createState() => _ShopSheetState();
 }
 
-class _ShopSheetState extends State<_ShopSheet> with SingleTickerProviderStateMixin {
+class _ShopSheetState extends State<_ShopSheet> with TickerProviderStateMixin {
   // 카드 미리보기 애니메이션 (병이 살짝 떠오르고 빛이 지나감)
   late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(seconds: 3))
+    ..repeat();
+  // 8차: 등급 이펙트 (빛줄기·반짝이가 천천히 돎)
+  late final AnimationController _aura = AnimationController(vsync: this, duration: const Duration(seconds: 6))
     ..repeat();
 
   @override
   void dispose() {
     _anim.dispose();
+    _aura.dispose();
     super.dispose();
   }
 
@@ -78,7 +83,10 @@ class _ShopSheetState extends State<_ShopSheet> with SingleTickerProviderStateMi
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color.lerp(data.theme.panel, data.theme.accent, 0.18)!, Color.lerp(data.theme.panel, Colors.black, 0.5)!],
+              colors: [
+                Color.lerp(data.theme.panel, data.theme.accent, 0.18)!,
+                Color.lerp(data.theme.panel, Colors.black, 0.5)!
+              ],
             ),
             border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
             boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 30)],
@@ -121,7 +129,8 @@ class _ShopSheetState extends State<_ShopSheet> with SingleTickerProviderStateMi
                 child: TabBar(
                   indicator: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
-                    gradient: LinearGradient(colors: [data.theme.accent, Color.lerp(data.theme.accent, Colors.white, 0.25)!]),
+                    gradient:
+                        LinearGradient(colors: [data.theme.accent, Color.lerp(data.theme.accent, Colors.white, 0.25)!]),
                   ),
                   indicatorSize: TabBarIndicatorSize.tab,
                   dividerColor: Colors.transparent,
@@ -145,7 +154,12 @@ class _ShopSheetState extends State<_ShopSheet> with SingleTickerProviderStateMi
                           inUse: data.skin == s,
                           preview: (t) => Transform.translate(
                             offset: Offset(0, -5 * math.sin(t * 2 * math.pi)),
-                            child: FittedBox(child: BottleView(skin: s, segments: _previewWater)),
+                            child: FittedBox(
+                                child: SkinAura(
+                                    skin: s,
+                                    anim: _aura,
+                                    strength: 1.15,
+                                    child: BottleView(skin: s, segments: _previewWater))),
                           ),
                           onSelect: () => data.selectSkin(s),
                           onBuy: () => _buy(context, data.buySkin(s)),
@@ -259,7 +273,9 @@ class _ShopItem extends StatelessWidget {
               : [Color.lerp(c, Colors.white, 0.45)!, c.withValues(alpha: 0.5), Color.lerp(c, Colors.white, 0.3)!],
         ),
         boxShadow: [
-          BoxShadow(color: (inUse ? const Color(0xFFFFC107) : c).withValues(alpha: inUse ? 0.55 : 0.28), blurRadius: inUse ? 18 : 10),
+          BoxShadow(
+              color: (inUse ? const Color(0xFFFFC107) : c).withValues(alpha: inUse ? 0.55 : 0.28),
+              blurRadius: inUse ? 18 : 10),
         ],
       ),
       child: Container(
@@ -340,7 +356,9 @@ class _ShopItem extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: c.withValues(alpha: 0.8)),
                 ),
-                child: Text(rarity.label, style: TextStyle(color: Color.lerp(c, Colors.white, 0.35), fontSize: 11, fontWeight: FontWeight.w900)),
+                child: Text(rarity.label,
+                    style:
+                        TextStyle(color: Color.lerp(c, Colors.white, 0.35), fontSize: 11, fontWeight: FontWeight.w900)),
               ),
             ),
             // 착용 중 / 보유 표시

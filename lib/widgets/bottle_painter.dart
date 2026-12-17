@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/bottle_model.dart';
 import '../models/cosmetics.dart';
+import 'skin_aura.dart';
 
 /// 병 한 개의 크기와 공통 치수 (게임판·애니메이션·상점 미리보기에서 함께 사용)
 class BottleGeom {
@@ -111,14 +112,31 @@ class _SkinShape {
   late final double unitArea = _areaBelow(innerPoly, fillTop) / BottleModel.maxCapacity;
 
   /// 7차 유리 광택: 병 안쪽 왼쪽 벽을 따라 휘는 긴 반사광, 그 옆 가는 반사광, 오른쪽 벽 빛
-  late final Path glossMain = _edgeStrip(left: true, from: 3.2, to: 8.6, yFrom: BottleGeom.rimH + 6, taper: 0.78);
-  late final Path glossThin = _edgeStrip(left: true, from: 10.4, to: 11.8, yFrom: BottleGeom.rimH + 16, taper: 0.5);
-  late final Path rimLight = _edgeStrip(left: false, from: 1.2, to: 3.4, yFrom: BottleGeom.rimH + 10, taper: 0.9);
+  /// 8차: 모래시계 병은 허리에서 반사광이 엇갈려 선처럼 보여서, 위·아래 방에 따로 짧게 그림
+  bool get _waisted => skin == BottleSkin.hourglass;
+  late final Path glossMain = _waisted
+      ? (Path()
+        ..addPath(_edgeStrip(left: true, from: 3.2, to: 7.4, yFrom: 34, taper: 1, yEnd: 80), Offset.zero)
+        ..addPath(_edgeStrip(left: true, from: 3.2, to: 7.4, yFrom: 118, taper: 1, yEnd: 160), Offset.zero))
+      : _edgeStrip(left: true, from: 3.2, to: 8.6, yFrom: BottleGeom.rimH + 6, taper: 0.78);
+  late final Path glossThin =
+      _waisted ? Path() : _edgeStrip(left: true, from: 10.4, to: 11.8, yFrom: BottleGeom.rimH + 16, taper: 0.5);
+  late final Path rimLight = _waisted
+      ? (Path()
+        ..addPath(_edgeStrip(left: false, from: 1.2, to: 3.0, yFrom: 36, taper: 1, yEnd: 82), Offset.zero)
+        ..addPath(_edgeStrip(left: false, from: 1.2, to: 3.0, yFrom: 116, taper: 1, yEnd: 162), Offset.zero))
+      : _edgeStrip(left: false, from: 1.2, to: 3.4, yFrom: BottleGeom.rimH + 10, taper: 0.9);
 
   /// 안쪽 벽에서 [from]~[to] 만큼 들어온 띠 (병 모양대로 휨). [taper] 는 위에서부터 띠가 이어지는 비율
-  Path _edgeStrip({required bool left, required double from, required double to, required double yFrom, required double taper}) {
+  Path _edgeStrip(
+      {required bool left,
+      required double from,
+      required double to,
+      required double yFrom,
+      required double taper,
+      double? yEnd}) {
     final b = inner.getBounds();
-    final yTo = yFrom + (b.bottom - 6 - yFrom) * taper;
+    final yTo = yEnd ?? yFrom + (b.bottom - 6 - yFrom) * taper;
     final a = <Offset>[], c = <Offset>[];
     for (double y = yFrom; y <= yTo; y += 2) {
       final ch = _chord(innerPoly, y);
@@ -152,10 +170,10 @@ class _SkinShape {
 
   /// 4칸이 가득 찼을 때의 수면 높이 (하트·별 병은 몸통 위 목 일부까지만)
   double get fillTop => switch (skin) {
-        BottleSkin.heart => 78,
+        BottleSkin.heart => 70,
         BottleSkin.star => 60,
-        BottleSkin.potion => 106,
-        BottleSkin.gourd => 56,
+        BottleSkin.potion => 104,
+        BottleSkin.gourd => 64,
         BottleSkin.vase => 40,
         _ => BottleGeom.fillTopY,
       };
@@ -166,14 +184,14 @@ class _SkinShape {
   /// 입구 테두리 폭
   double get rimWidth => switch (skin) {
         BottleSkin.tube => BottleGeom.width,
-        BottleSkin.flask => 36,
+        BottleSkin.flask => 40,
         BottleSkin.diamond => 40,
-        BottleSkin.heart => 24,
-        BottleSkin.star => 28,
+        BottleSkin.heart => 30,
+        BottleSkin.star => 32,
         BottleSkin.drop => 30,
         BottleSkin.gourd => 22,
         BottleSkin.vase => 28,
-        BottleSkin.potion => 22,
+        BottleSkin.potion => 28,
         BottleSkin.hourglass => 34,
       };
 
@@ -198,8 +216,8 @@ class _SkinShape {
           ..lineTo(right, top)
           ..close();
       case BottleSkin.flask:
-        final nl = w / 2 - 13 + i, nr = w / 2 + 13 - i;
-        const neckBottom = 66.0;
+        final nl = w / 2 - 15.5 + i, nr = w / 2 + 15.5 - i;
+        const neckBottom = 62.0;
         final r = 27.0 - i;
         final cy = h - 29.0;
         return Path()
@@ -230,11 +248,11 @@ class _SkinShape {
           ..close();
       case BottleSkin.heart:
         // 좁은 목 + 크게 부푼 두 볼 + 아래 뾰족한 끝
-        final nl = w / 2 - 9.5 + i, nr = w / 2 + 9.5 - i;
-        final rr = 15.0 - i;
+        final nl = w / 2 - 12 + i, nr = w / 2 + 12 - i;
+        final rr = 15.5 - i;
         const cxL = w / 2 - 12.5, cxR = w / 2 + 12.5;
         final tipY = h - 2 - i * 1.7;
-        final lobeY = h - 2 - 50.0;
+        final lobeY = h - 2 - 60.0;
         final dx = nl - cxL;
         final dy = -math.sqrt(math.max(0.0, rr * rr - dx * dx));
         final startL = math.atan2(dy, dx);
@@ -254,9 +272,9 @@ class _SkinShape {
           ..close();
       case BottleSkin.star:
         // 7차: 짧은 목 + 넓게 벌어지는 어깨 + 아래로 큰 오각별 (별 모양으로 깎은 향수병)
-        final nl = w / 2 - 11 + i, nr = w / 2 + 11 - i;
-        final rx = 28.0 - i * 1.3, ry = 46.0 - i * 1.5;
-        const inner = 0.56;
+        final nl = w / 2 - 13 + i, nr = w / 2 + 13 - i;
+        final rx = 28.0 - i * 1.3, ry = 48.0 - i * 1.5;
+        const inner = 0.76;
         final cy = h - 2 - 46.0;
         Offset pt(double deg, double k) {
           final a = deg * math.pi / 180;
@@ -298,9 +316,9 @@ class _SkinShape {
       case BottleSkin.gourd:
         // 호리병: 작은 위 구슬 + 잘록한 허리 + 큰 아래 구슬
         return _revolve((y) {
-          final up = math.sqrt(math.max(0.0, 21 * 21 - (y - 70) * (y - 70)));
+          final up = math.sqrt(math.max(0.0, 22 * 22 - (y - 80) * (y - 80)));
           final low = math.sqrt(math.max(0.0, 26 * 26 - (y - 147) * (y - 147)));
-          final link = y < 70 ? 8.0 : 9.0;
+          const link = 15.0;
           return math.max(link, math.max(up, low));
         }, top, h - 4, i);
       case BottleSkin.vase:
@@ -314,8 +332,10 @@ class _SkinShape {
       case BottleSkin.potion:
         // 마법 물약병: 긴 목 + 동그란 유리구슬 몸통
         return _revolve((y) {
-          final ball = math.sqrt(math.max(0.0, 26 * 26 - (y - 150) * (y - 150)));
-          return math.max(7.0, ball);
+          // 8차: 목을 넓히고 몸통을 세로로 긴 큰 구슬로 (좁은 목에 물이 갇혀 색이 안 보이던 문제)
+          final dy = (y - 136) / 38;
+          final ball = 27 * math.sqrt(math.max(0.0, 1 - dy * dy));
+          return math.max(11.0, ball);
         }, top, h - 3, i);
       case BottleSkin.hourglass:
         // 모래시계: 위아래 두 방 + 가운데 잘록한 허리
@@ -324,11 +344,11 @@ class _SkinShape {
           if (y < 30) return 14 + 12 * Curves.easeOut.transform((y - 22) / 8);
           if (y < 98) {
             final u = (y - 30) / 68;
-            return 6.5 + 19.5 * math.pow(1 - u * u, 0.9).toDouble();
+            return 12 + 14 * math.pow(1 - u * u, 0.9).toDouble();
           }
           if (y < 168) {
             final u = (168 - y) / 70;
-            return 6.5 + 19.5 * math.pow(1 - u * u, 0.9).toDouble();
+            return 12 + 14 * math.pow(1 - u * u, 0.9).toDouble();
           }
           return 26 - 3 * Curves.easeIn.transform((y - 168) / 8);
         }, top, h - 2, i);
@@ -444,6 +464,15 @@ double _levelY(List<Offset> poly, double area) {
 class BottleRenderer {
   /// 병 바깥 모양 (얼음·자물쇠 덮개를 병 모양대로 자를 때)
   static Path outerPath(BottleSkin skin) => _SkinShape.of(skin).outer;
+
+  /// 8차: 똑바로 선 병 안쪽의 [y] 높이 폭 (물 색이 잘 보이는지 점검용)
+  static double innerWidthAt(BottleSkin skin, double y) {
+    final ch = _chord(_SkinShape.of(skin).innerPoly, y);
+    return ch == null ? 0 : ch.$2 - ch.$1;
+  }
+
+  /// 입구 테두리 폭 (8차 뚜껑·깔때기 그리기용)
+  static double rimWidth(BottleSkin skin) => _SkinShape.of(skin).rimWidth;
 
   /// [topLeft] 병 상자의 왼쪽 위 (캔버스 좌표), [angle] 병 중심 기준 회전(라디안, +는 시계 방향)
   static void paint(
@@ -663,7 +692,11 @@ class BottleRenderer {
             RRect.fromRectAndRadius(band, Radius.circular(band.width / 2)),
             Paint()
               ..shader = LinearGradient(
-                colors: [Colors.white.withValues(alpha: 0), Colors.white.withValues(alpha: 0.16), Colors.white.withValues(alpha: 0)],
+                colors: [
+                  Colors.white.withValues(alpha: 0),
+                  Colors.white.withValues(alpha: 0.16),
+                  Colors.white.withValues(alpha: 0)
+                ],
               ).createShader(band)
               ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
           );
@@ -702,7 +735,8 @@ class BottleRenderer {
               ..strokeWidth = 0.7
               ..color = Colors.white.withValues(alpha: 0.55),
           );
-          canvas.drawCircle(bubble + Offset(-r * 0.35, -r * 0.35), r * 0.3, Paint()..color = Colors.white.withValues(alpha: 0.8));
+          canvas.drawCircle(
+              bubble + Offset(-r * 0.35, -r * 0.35), r * 0.3, Paint()..color = Colors.white.withValues(alpha: 0.8));
         }
       }
     }
@@ -721,7 +755,8 @@ class BottleRenderer {
         final wave = Path()..moveTo(x0 - 2, topY + 3);
         for (double x = x0 - 2; x <= x1 + 2; x += 2) {
           final k = (x - x0) / wdt;
-          final h = 0.5 + 0.5 * (0.6 * math.sin(k * math.pi * 3 + phase * 9) + 0.4 * math.sin(k * math.pi * 5.2 - phase * 13));
+          final h = 0.5 +
+              0.5 * (0.6 * math.sin(k * math.pi * 3 + phase * 9) + 0.4 * math.sin(k * math.pi * 5.2 - phase * 13));
           wave.lineTo(x, topY - amp * h);
         }
         wave
@@ -934,25 +969,18 @@ class BottleRenderer {
   /// 병마다 다른 장식 (금테, 끈, 반짝이 무늬)
   static void _paintDecor(Canvas canvas, BottleSkin skin) {
     const w = BottleGeom.width;
-    const h = BottleGeom.height;
     switch (skin) {
       case BottleSkin.potion:
         // 목과 몸통이 만나는 곳의 금테 두 줄 + 별 무늬
-        for (final y in [116.0, 121.0]) {
-          final r = Rect.fromCenter(center: Offset(w / 2, y), width: 19, height: 3);
+        for (final y in [95.0, 100.0]) {
+          final r = Rect.fromCenter(center: Offset(w / 2, y), width: 27, height: 3);
           canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.5)), _goldPaint(r));
         }
         _sparkle(canvas, const Offset(w / 2 + 11, 140), 4.2, Colors.white.withValues(alpha: 0.75));
         _sparkle(canvas, const Offset(w / 2 - 12, 160), 2.6, Colors.white.withValues(alpha: 0.5));
       case BottleSkin.hourglass:
-        // 위아래 금판과 양옆 금기둥
-        for (final r in [const Rect.fromLTWH(0, 20, w, 5), const Rect.fromLTWH(0, h - 6, w, 6)]) {
-          canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(2.5)), _goldPaint(r));
-        }
-        for (final x in [1.0, w - 4.0]) {
-          final r = Rect.fromLTWH(x, 24, 3, h - 30);
-          canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.5)), _goldPaint(r));
-        }
+        // 8차: 장식 선 없이 유리 외곽선만 (금판·금기둥 뺌)
+        break;
       case BottleSkin.vase:
         // 어깨의 금테와 물결무늬
         final band = Paint()
@@ -972,9 +1000,9 @@ class BottleRenderer {
           ..color = const Color(0xFFE53935)
           ..strokeWidth = 2.4
           ..strokeCap = StrokeCap.round;
-        canvas.drawLine(const Offset(w / 2 - 10, 103), const Offset(w / 2 + 10, 103), rope);
-        canvas.drawLine(const Offset(w / 2 + 8, 104), const Offset(w / 2 + 13, 116), rope..strokeWidth = 1.6);
-        canvas.drawCircle(const Offset(w / 2 + 13, 118), 2.6, Paint()..color = const Color(0xFFFFC107));
+        canvas.drawLine(const Offset(w / 2 - 15, 111), const Offset(w / 2 + 15, 111), rope);
+        canvas.drawLine(const Offset(w / 2 + 13, 112), const Offset(w / 2 + 18, 124), rope..strokeWidth = 1.6);
+        canvas.drawCircle(const Offset(w / 2 + 18, 126), 2.6, Paint()..color = const Color(0xFFFFC107));
       case BottleSkin.heart:
         _sparkle(canvas, const Offset(w / 2 - 15, 140), 3.6, Colors.white.withValues(alpha: 0.7));
       case BottleSkin.star:
@@ -1212,8 +1240,10 @@ class PourPainter extends CustomPainter {
   final double progress; // 붓는 시간 진행 0..1 (물줄기가 자라고 끊기는 데 씀)
   final double flow; // 지금 흐르는 세기 0..1 (물줄기 굵기)
   final double phase; // 초 단위 시계 (물줄기 일렁임)
+  final int dustTier; // 8차: 영웅·전설 병은 물줄기를 따라 반짝이가 흩날림
 
   PourPainter({
+    this.dustTier = 0,
     required this.skin,
     required this.topLeft,
     required this.angle,
@@ -1303,6 +1333,7 @@ class PourPainter extends CustomPainter {
       final b = centers[k + 1];
       canvas.drawLine(a.translate(-base * 0.12, 0), b.translate(-base * 0.12, 0), hl);
     }
+    if (dustTier >= 3 && cut < 0.6) SkinAuraPainter.pourDust(canvas, at(cut), at(grow), phase, dustTier);
     // 수면에 닿는 곳: 작은 물보라와 거품
     if (grow >= 1 && cut < 0.5) {
       final splash = Paint()..color = _shade(c, 0.22).withValues(alpha: 0.85);

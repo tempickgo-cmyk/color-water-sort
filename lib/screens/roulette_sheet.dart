@@ -242,9 +242,15 @@ class _RouletteDialogState extends State<_RouletteDialog> with SingleTickerProvi
                               else
                                 const CoinIcon(size: 30),
                               const SizedBox(width: 8),
-                              Text('$_result 받았어요!',
-                                  style:
-                                      const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                              // 8차: 긴 보상 이름이 나오면 화면 밖으로 넘치던 문제 → 줄여서 맞춤
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text('$_result 받았어요!',
+                                      style: const TextStyle(
+                                          color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                                ),
+                              ),
                             ],
                           ),
                   ),

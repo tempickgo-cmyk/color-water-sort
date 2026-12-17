@@ -1,14 +1,26 @@
 import 'package:color_water_sort/models/bottle_model.dart';
+import 'package:color_water_sort/utils/hint_solver.dart';
 import 'package:color_water_sort/utils/level_generator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 정방향 규칙(실제 게임 규칙)으로 풀어 보는 깊이 우선 탐색 풀이기
+/// 정방향 규칙(실제 게임 규칙, 파이프·사슬·바위 포함)으로 풀어 보는 깊이 우선 탐색 풀이기
+/// 탐색이 너무 길어지면 힌트 경로를 실제 규칙으로 따라가 확인
+bool _replayHint(List<BottleModel> start) {
+  final board = start.map((b) => b.clone()).toList();
+  final path = HintSolver.solveInput(SolveInput.of(board));
+  if (path.isEmpty) return false;
+  for (int k = 0; k < path.length; k += 2) {
+    if (BottleModel.move(board, path[k], path[k + 1]) == null) return false;
+  }
+  return board.every((b) => b.isEmpty || b.isCompleted);
+}
+
 bool _solvable(List<BottleModel> start) {
   final seen = <String>{};
-  String key(List<BottleModel> s) {
-    final parts = s.map((b) => '${b.layers.join(',')}/${b.frozen}/${b.lockColor}').toList()..sort();
-    return parts.join('|');
-  }
+  String key(List<BottleModel> s) => [
+        for (final b in s)
+          '${b.layers.join(',')}/${b.frozen}/${b.lockColor}/${b.rock}/${b.chain}/${b.onlyColor}/${b.pipeNext}/${b.capped}'
+      ].join('|');
 
   bool solved(List<BottleModel> s) => s.every((b) => b.isEmpty || b.isCompleted);
 
@@ -17,16 +29,16 @@ bool _solvable(List<BottleModel> start) {
     final s = stack.removeLast();
     if (solved(s)) return true;
     if (!seen.add(key(s))) continue;
-    if (seen.length > 400000) return false;
+    if (seen.length > 400000) return _replayHint(start);
     for (int a = 0; a < s.length; a++) {
       if (s[a].isEmpty || s[a].isCompleted) continue;
       for (int b = 0; b < s.length; b++) {
-        if (a == b || !s[a].canPourInto(s[b])) continue;
-        // 같은 색 한 가지뿐인 병을 빈 병으로 옮기는 건 의미 없는 이동
-        if (s[b].isEmpty && s[a].topColorCount == s[a].layers.length) continue;
+        if (a == b || !BottleModel.canMove(s, a, b)) continue;
+        if (s[b].isEmpty && s[b].pipeNext < 0 && s[b].onlyColor < 0 && s[a].topColorCount == s[a].layers.length) {
+          continue;
+        }
         final next = s.map((x) => x.clone()).toList();
-        next[a].pourInto(next[b]);
-        if (next[b].isCompleted) BottleModel.onBottleCompleted(next, next[b].topColor!);
+        BottleModel.move(next, a, b);
         stack.add(next);
       }
     }
@@ -41,25 +53,40 @@ void main() {
       final colors =
           LevelGenerator.isBossLevel(level) ? LevelGenerator.bossColorsFor(level) : LevelGenerator.colorCountFor(level);
 
-      expect(bottles.length, colors + 2, reason: 'level $level 병 개수');
-      // 빈 병 2개, 나머지는 4칸 가득 (자물쇠 병은 빈 병일 수도 있어서 순서는 보지 않음)
-      expect(bottles.where((b) => b.isEmpty).length, 2, reason: 'level $level 빈 병');
-      expect(bottles.where((b) => !b.isEmpty).every((b) => b.layers.length == 4), isTrue,
-          reason: 'level $level 가득 찬 병');
-      // 색마다 정확히 4칸
+      final spec = LevelGenerator.specOf(level);
       final counts = <int, int>{};
       for (final b in bottles) {
         for (final c in b.layers) {
           counts[c] = (counts[c] ?? 0) + 1;
         }
       }
-      expect(counts.length, colors);
-      expect(counts.values.every((n) => n == 4), isTrue);
-      // 얼음·자물쇠는 그 레벨에만
+      if (spec.big) {
+        // 대형 판: 작은 판 3개를 합친 30병, 색마다 4의 배수
+        expect(bottles.length, greaterThanOrEqualTo(30), reason: 'level $level 대형');
+        expect(counts.values.every((n) => n % 4 == 0), isTrue);
+      } else {
+        expect(bottles.length, colors + 2, reason: 'level $level 병 개수');
+        expect(bottles.where((b) => b.isEmpty).length, 2, reason: 'level $level 빈 병');
+        expect(bottles.where((b) => !b.isEmpty).every((b) => b.layers.length == 4), isTrue,
+            reason: 'level $level 가득 찬 병');
+        expect(counts.length, colors);
+        expect(counts.values.every((n) => n == 4), isTrue);
+      }
+      // 얼음·자물쇠는 그 레벨에만 (커튼은 자물쇠와 따로 셈)
       final frozen = bottles.where((b) => b.frozen > 0).length;
-      final locked = bottles.where((b) => b.lockColor >= 0).toList();
+      final locked = bottles.where((b) => b.lockColor >= 0 && !b.curtain).toList();
       expect(frozen > 0, LevelGenerator.isIceLevel(level), reason: 'level $level 얼음');
       expect(locked.isNotEmpty, LevelGenerator.isLockLevel(level), reason: 'level $level 자물쇠');
+      // 정해 둔 장치는 모두 실제로 놓임
+      final g = spec.gadgets;
+      if (g.contains(Gadget.rock)) expect(bottles.any((b) => b.rock > 0), isTrue, reason: 'level $level 바위');
+      if (g.contains(Gadget.curtain)) expect(bottles.any((b) => b.curtain), isTrue, reason: 'level $level 커튼');
+      if (g.contains(Gadget.only)) expect(bottles.any((b) => b.onlyColor >= 0), isTrue, reason: 'level $level 색 전용');
+      if (g.contains(Gadget.chain)) expect(bottles.any((b) => b.chain > 0), isTrue, reason: 'level $level 사슬');
+      if (g.contains(Gadget.pipe)) expect(bottles.any((b) => b.pipeNext >= 0), isTrue, reason: 'level $level 파이프');
+      if (spec.dark) {
+        expect(bottles.where((b) => b.layers.length > 1).every((b) => b.hidden >= b.layers.length - 1), isTrue);
+      }
       // 자물쇠 색은 판에 있는 색이고, 잠긴 병 안에는 그 색이 없음
       for (final b in locked) {
         expect(counts.containsKey(b.lockColor), isTrue);
@@ -68,7 +95,7 @@ void main() {
       // 이미 풀린 판이 아님
       expect(bottles.every((b) => b.isEmpty || b.isCompleted), isFalse, reason: 'level $level 이미 풀림');
       // 실제 규칙으로 풀 수 있음
-      expect(_solvable(bottles), isTrue, reason: 'level $level 풀 수 없음');
+      expect(spec.big ? _replayHint(bottles) : _solvable(bottles), isTrue, reason: 'level $level 풀 수 없음');
     }
   });
 

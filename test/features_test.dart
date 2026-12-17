@@ -86,7 +86,9 @@ void main() {
 
     final royal = TreasureSet.all.firstWhere((s) => s.id == 'royal');
     d.unlockSkin(BottleSkin.hourglass);
-    d.collectTreasures([for (final c in royal.colors) ...[c, c, c]]);
+    d.collectTreasures([
+      for (final c in royal.colors) ...[c, c, c]
+    ]);
     d.claimSet(royal);
     expect(d.coins, 200 + BottleSkin.hourglass.price + 200);
   });
@@ -135,7 +137,8 @@ void main() {
     expect(find.text('3 / 10 발견'), findsOneWidget);
     final claim = find.byKey(const ValueKey('claim_magic'));
     await tester.scrollUntilVisible(claim, 200,
-        scrollable: find.descendant(of: find.byKey(const ValueKey('codex_list')), matching: find.byType(Scrollable)).first);
+        scrollable:
+            find.descendant(of: find.byKey(const ValueKey('codex_list')), matching: find.byType(Scrollable)).first);
     await _settle(tester, frames: 3);
     await tester.tap(claim);
     await _settle(tester, frames: 4);

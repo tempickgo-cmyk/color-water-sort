@@ -49,7 +49,10 @@ class MissionDef {
 
   /// 오늘의 미션 3개 고르기: 날짜마다 같고, 종류가 겹치지 않고, 지금 레벨에서 할 수 있는 것만
   static List<MissionDef> pickFor(int dayNumber, int level) {
-    final usable = [for (final m in pool) if (level >= m.minLevel) m];
+    final usable = [
+      for (final m in pool)
+        if (level >= m.minLevel) m
+    ];
     final picked = <MissionDef>[];
     var seed = dayNumber * 2654435761 % 4294967296;
     var guard = 0;
