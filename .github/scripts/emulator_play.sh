@@ -22,7 +22,15 @@ anr() {
     adb shell input keyevent 4; sleep 2
   fi
 }
-shot() { anr "$1"; adb exec-out screencap -p > "$1.png"; }
+# 시스템 서비스(구글 플레이 서비스 등)가 죽으면서 앱이 같이 꺼진 경우를 기록하고 다시 켬
+alive() {
+  if ! adb shell pidof $PKG >/dev/null; then
+    echo "APP DIED before $1"
+    adb logcat -d | grep -E "Killing [0-9]+:$PKG|FATAL EXCEPTION" | tail -3
+    adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 20
+  fi
+}
+shot() { anr "$1"; alive "$1"; adb exec-out screencap -p > "$1.png"; }
 
 shot shot0_daily               # 처음 켜면 출석 보상 창이 뜸
 tap 50 62; sleep 3            # '받기' 눌러 출석 보상 받기 (창이 닫힘)
