@@ -67,15 +67,49 @@ class SoundManager with WidgetsBindingObserver {
     } catch (_) {
       _music = null;
     }
+    // 첫 화면이 뜬 뒤에 효과음을 하나씩 미리 불러 둠.
+    // (처음 누를 때 플레이어를 저지연 모드로 바꾸느라 화면이 멈칫하지 않게)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 800), _warmUp);
+    });
+  }
+
+  static bool _warmedUp = false;
+  static final Set<Sfx> _ready = {};
+
+  static Future<void> _warmUp() async {
+    if (_warmedUp) return;
+    _warmedUp = true;
+    for (final sfx in Sfx.values) {
+      await _prepare(sfx);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    // 효과음 준비가 끝난 뒤 배경음악 시작
+    _musicAllowed = true;
     _syncMusic();
   }
+
+  static Future<void> _prepare(Sfx sfx) async {
+    final player = _players[sfx];
+    if (!_pluginOk || player == null || _ready.contains(sfx)) return;
+    try {
+      await player.setPlayerMode(PlayerMode.lowLatency);
+      await player.setSource(AssetSource('sounds/${sfx.file}'));
+      _ready.add(sfx);
+    } catch (_) {
+      // 파일이 없으면 이 소리는 시스템 클릭음으로 대신함
+    }
+  }
+
+  static bool _musicAllowed = false;
 
   static Future<void> play(Sfx sfx) async {
     if (!GameData.instance.soundOn || skipPlugin) return;
     final player = _players[sfx];
-    if (_pluginOk && player != null) {
+    if (_pluginOk && player != null && _ready.contains(sfx)) {
       try {
-        await player.play(AssetSource('sounds/${sfx.file}'), mode: PlayerMode.lowLatency);
+        await player.stop();
+        await player.resume();
         return;
       } catch (_) {
         // 파일이 없거나 재생 실패 → 아래 시스템 소리
@@ -89,7 +123,7 @@ class SoundManager with WidgetsBindingObserver {
   /// 설정·앱 상태에 맞춰 배경음악을 켜고 끔
   static Future<void> _syncMusic() async {
     final music = _music;
-    if (music == null || skipPlugin) return;
+    if (music == null || skipPlugin || !_musicAllowed) return;
     final want = GameData.instance.musicOn && _inForeground;
     try {
       if (want && !_musicPlaying) {
