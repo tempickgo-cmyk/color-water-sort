@@ -82,6 +82,9 @@ class _SkinShape {
   /// 4칸이 가득 찼을 때의 수면 높이 (하트·별 병은 몸통 위 목 일부까지만)
   double get fillTop => switch (skin) {
         BottleSkin.heart || BottleSkin.star => 78,
+        BottleSkin.potion => 106,
+        BottleSkin.gourd => 56,
+        BottleSkin.vase => 40,
         _ => BottleGeom.fillTopY,
       };
   final Map<String, List<double>> _uprightCache = {};
@@ -96,6 +99,10 @@ class _SkinShape {
         BottleSkin.heart => 24,
         BottleSkin.star => 24,
         BottleSkin.drop => 30,
+        BottleSkin.gourd => 22,
+        BottleSkin.vase => 28,
+        BottleSkin.potion => 22,
+        BottleSkin.hourglass => 34,
       };
 
   /// 붓는 쪽 입구 끝(병 기준 좌표)
@@ -211,7 +218,66 @@ class _SkinShape {
           ..cubicTo(w / 2 + r, cy - 46, nr + 2, 70, nr, 34)
           ..lineTo(nr, top)
           ..close();
+      case BottleSkin.gourd:
+        // 호리병: 작은 위 구슬 + 잘록한 허리 + 큰 아래 구슬
+        return _revolve((y) {
+          final up = math.sqrt(math.max(0.0, 21 * 21 - (y - 70) * (y - 70)));
+          final low = math.sqrt(math.max(0.0, 26 * 26 - (y - 147) * (y - 147)));
+          final link = y < 70 ? 8.0 : 9.0;
+          return math.max(link, math.max(up, low));
+        }, top, h - 4, i);
+      case BottleSkin.vase:
+        // 항아리: 가는 목 + 둥근 어깨 + 좁아지는 몸 + 벌어진 굽
+        return _revolve((y) {
+          if (y < 30) return 9.0;
+          if (y < 80) return 9 + 17 * math.sin(math.pi / 2 * (y - 30) / 50);
+          if (y < 160) return 26 - 11 * math.pow((y - 80) / 80, 1.6).toDouble();
+          return 15 + 5 * (y - 160) / 16;
+        }, top, h - 2, i);
+      case BottleSkin.potion:
+        // 마법 물약병: 긴 목 + 동그란 유리구슬 몸통
+        return _revolve((y) {
+          final ball = math.sqrt(math.max(0.0, 26 * 26 - (y - 150) * (y - 150)));
+          return math.max(7.0, ball);
+        }, top, h - 3, i);
+      case BottleSkin.hourglass:
+        // 모래시계: 위아래 두 방 + 가운데 잘록한 허리
+        return _revolve((y) {
+          if (y < 22) return 14.0;
+          if (y < 30) return 14 + 12 * Curves.easeOut.transform((y - 22) / 8);
+          if (y < 98) {
+            final u = (y - 30) / 68;
+            return 6.5 + 19.5 * math.pow(1 - u * u, 0.9).toDouble();
+          }
+          if (y < 168) {
+            final u = (168 - y) / 70;
+            return 6.5 + 19.5 * math.pow(1 - u * u, 0.9).toDouble();
+          }
+          return 26 - 3 * Curves.easeIn.transform((y - 168) / 8);
+        }, top, h - 2, i);
     }
+  }
+
+  /// 세로 축을 중심으로 좌우 대칭인 병 모양을 반폭 함수로 만듦
+  static Path _revolve(double Function(double y) half, double yTop, double yBottom, double inset) {
+    const cx = BottleGeom.width / 2;
+    final bottom = yBottom - inset;
+    final path = Path();
+    final ys = <double>[];
+    for (double y = yTop; y < bottom; y += 1.5) {
+      ys.add(y);
+    }
+    ys.add(bottom);
+    double hw(double y) => math.max(1.5, half(y) - inset);
+    path.moveTo(cx - hw(ys.first), ys.first);
+    for (final y in ys.skip(1)) {
+      path.lineTo(cx - hw(y), y);
+    }
+    for (final y in ys.reversed) {
+      path.lineTo(cx + hw(y), y);
+    }
+    path.close();
+    return path;
   }
 
   static List<Offset> _sample(Path p) {
@@ -534,6 +600,8 @@ class BottleRenderer {
       canvas.drawLine(const Offset(w - 14, h - 44), const Offset(w / 2, h - 6), facet);
     }
 
+    _paintDecor(canvas, shape.skin);
+
     // 유리 두께감: 안쪽 가는 선
     canvas.drawPath(
       shape.inner,
@@ -589,13 +657,88 @@ class BottleRenderer {
     );
   }
 
+  static const _gold = [Color(0xFF8D6E00), Color(0xFFFFE082), Color(0xFFFFC107), Color(0xFF8D6E00)];
+
+  static Paint _goldPaint(Rect r) => Paint()
+    ..shader = const LinearGradient(colors: _gold, stops: [0, 0.4, 0.7, 1]).createShader(r);
+
+  /// 병마다 다른 장식 (금테, 끈, 반짝이 무늬)
+  static void _paintDecor(Canvas canvas, BottleSkin skin) {
+    const w = BottleGeom.width;
+    const h = BottleGeom.height;
+    switch (skin) {
+      case BottleSkin.potion:
+        // 목과 몸통이 만나는 곳의 금테 두 줄 + 별 무늬
+        for (final y in [116.0, 121.0]) {
+          final r = Rect.fromCenter(center: Offset(w / 2, y), width: 19, height: 3);
+          canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.5)), _goldPaint(r));
+        }
+        _sparkle(canvas, const Offset(w / 2 + 11, 140), 4.2, Colors.white.withValues(alpha: 0.75));
+        _sparkle(canvas, const Offset(w / 2 - 12, 160), 2.6, Colors.white.withValues(alpha: 0.5));
+      case BottleSkin.hourglass:
+        // 위아래 금판과 양옆 금기둥
+        for (final r in [const Rect.fromLTWH(0, 20, w, 5), const Rect.fromLTWH(0, h - 6, w, 6)]) {
+          canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(2.5)), _goldPaint(r));
+        }
+        for (final x in [1.0, w - 4.0]) {
+          final r = Rect.fromLTWH(x, 24, 3, h - 30);
+          canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.5)), _goldPaint(r));
+        }
+      case BottleSkin.vase:
+        // 어깨의 금테와 물결무늬
+        final band = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = const Color(0xFFFFD54F).withValues(alpha: 0.85);
+        final wave = Path()..moveTo(6, 92);
+        for (double x = 6; x <= w - 6; x += 1) {
+          wave.lineTo(x, 92 + 2.2 * math.sin((x - 6) / 44 * math.pi * 4));
+        }
+        canvas.drawPath(wave, band);
+        canvas.drawLine(const Offset(5, 84), const Offset(w - 5, 84), band);
+        canvas.drawLine(const Offset(8, 100), const Offset(w - 8, 100), band..strokeWidth = 1);
+      case BottleSkin.gourd:
+        // 허리에 묶은 빨간 끈과 술
+        final rope = Paint()
+          ..color = const Color(0xFFE53935)
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(const Offset(w / 2 - 10, 103), const Offset(w / 2 + 10, 103), rope);
+        canvas.drawLine(const Offset(w / 2 + 8, 104), const Offset(w / 2 + 13, 116), rope..strokeWidth = 1.6);
+        canvas.drawCircle(const Offset(w / 2 + 13, 118), 2.6, Paint()..color = const Color(0xFFFFC107));
+      case BottleSkin.heart:
+        _sparkle(canvas, const Offset(w / 2 - 15, 140), 3.6, Colors.white.withValues(alpha: 0.7));
+      case BottleSkin.star:
+        _sparkle(canvas, const Offset(w / 2 + 3, 118), 3.2, Colors.white.withValues(alpha: 0.7));
+      default:
+        break;
+    }
+  }
+
+  /// 네 갈래 반짝이
+  static void _sparkle(Canvas canvas, Offset c, double r, Color color) {
+    final path = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
   /// 완성된 병의 마개. 다이아몬드 병은 황금 캡, 나머지는 코르크.
   /// [t] 0→1 동안 위에서 떨어져 '퐁' 하고 튕기며 닫힘
   static void _paintCork(Canvas canvas, _SkinShape shape, double t) {
     final e = Curves.elasticOut.transform(t.clamp(0.0, 1.0));
     final drop = -56.0 * (1 - e);
     final alpha = (t * 4).clamp(0.0, 1.0);
-    final golden = shape.skin.goldenCap;
+    final cap = shape.skin.cap;
+    if (cap == CapStyle.gem || cap == CapStyle.heart || cap == CapStyle.star) {
+      _paintFancyStopper(canvas, shape, cap, drop, alpha);
+      return;
+    }
+    final golden = cap == CapStyle.golden;
     final cw = shape.rimWidth * (golden ? 0.82 : 0.66);
     final rect = Rect.fromLTWH((BottleGeom.width - cw) / 2, -13 + drop, cw, 17);
     final rr = RRect.fromRectAndCorners(
@@ -640,6 +783,69 @@ class BottleRenderer {
       Paint()..color = (golden ? const Color(0xFFFFF3C4) : const Color(0xFFE8BE8A)).withValues(alpha: alpha),
     );
     canvas.restore();
+  }
+
+  /// 보석·하트·별 모양 마개 (금 받침 위에 장식)
+  static void _paintFancyStopper(Canvas canvas, _SkinShape shape, CapStyle cap, double drop, double alpha) {
+    const cx = BottleGeom.width / 2;
+    final base = Rect.fromLTWH(cx - shape.rimWidth * 0.38, -6 + drop, shape.rimWidth * 0.76, 9);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(base, const Radius.circular(3)),
+      _goldPaint(base)..color = Colors.white.withValues(alpha: alpha),
+    );
+    final c = Offset(cx, -15 + drop);
+    final Path top;
+    final List<Color> colors;
+    switch (cap) {
+      case CapStyle.heart:
+        top = Path()
+          ..moveTo(c.dx, c.dy + 8)
+          ..cubicTo(c.dx - 13, c.dy - 1, c.dx - 7, c.dy - 12, c.dx, c.dy - 5)
+          ..cubicTo(c.dx + 7, c.dy - 12, c.dx + 13, c.dy - 1, c.dx, c.dy + 8)
+          ..close();
+        colors = const [Color(0xFFFFCDD2), Color(0xFFFF4D8D), Color(0xFFC2185B)];
+      case CapStyle.star:
+        top = Path();
+        for (int k = 0; k < 10; k++) {
+          final r = k.isEven ? 10.0 : 4.4;
+          final a = -math.pi / 2 + k * math.pi / 5;
+          final p = c + Offset.fromDirection(a, r);
+          k == 0 ? top.moveTo(p.dx, p.dy) : top.lineTo(p.dx, p.dy);
+        }
+        top.close();
+        colors = const [Color(0xFFFFF8E1), Color(0xFFFFD54F), Color(0xFFFF8F00)];
+      default:
+        // 보석: 깎인 다이아몬드 모양
+        top = Path()
+          ..moveTo(c.dx, c.dy + 8)
+          ..lineTo(c.dx - 9, c.dy - 2)
+          ..lineTo(c.dx - 5, c.dy - 8)
+          ..lineTo(c.dx + 5, c.dy - 8)
+          ..lineTo(c.dx + 9, c.dy - 2)
+          ..close();
+        colors = const [Color(0xFFE1F5FE), Color(0xFFB388FF), Color(0xFF6200EA)];
+    }
+    final b = top.getBounds();
+    canvas.drawPath(
+      top.shift(const Offset(0, 1.5)),
+      Paint()..color = Colors.black.withValues(alpha: 0.25 * alpha),
+    );
+    canvas.drawPath(
+      top,
+      Paint()
+        ..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors)
+            .createShader(b)
+        ..color = Colors.white.withValues(alpha: alpha),
+    );
+    canvas.drawPath(
+      top,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..color = Colors.white.withValues(alpha: 0.7 * alpha),
+    );
+    _sparkle(canvas, Offset(b.left + b.width * 0.35, b.top + b.height * 0.35), 2.4,
+        Colors.white.withValues(alpha: 0.9 * alpha));
   }
 
   /// 붓는 쪽 입구 끝의 캔버스 좌표

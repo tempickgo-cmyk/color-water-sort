@@ -19,6 +19,7 @@ class GameData extends ChangeNotifier {
   static const _kMix = 'water_sort_mix_shapes';
   static const _kDailyDate = 'water_sort_daily_date';
   static const _kDailyStreak = 'water_sort_daily_streak';
+  static const _kTreasures = 'water_sort_treasures';
 
   /// 출석 보상 (1~7일차, 7일 뒤엔 다시 1일차)
   static const List<int> dailyRewards = [30, 40, 50, 70, 90, 120, 200];
@@ -41,6 +42,9 @@ class GameData extends ChangeNotifier {
   /// 마지막으로 출석 보상을 받은 날 (yyyy-mm-dd), 연속 출석 일수
   String dailyDate = '';
   int dailyStreak = 0;
+
+  /// 지금까지 모은 보물 수 (병을 완성할 때마다 하나)
+  int treasures = 0;
 
   /// 테스트에서 날짜를 바꿔 볼 수 있게
   @visibleForTesting
@@ -70,6 +74,7 @@ class GameData extends ChangeNotifier {
       mixShapes = p.getBool(_kMix) ?? true;
       dailyDate = p.getString(_kDailyDate) ?? '';
       dailyStreak = p.getInt(_kDailyStreak) ?? 0;
+      treasures = p.getInt(_kTreasures) ?? 0;
     } catch (_) {
       // 저장소를 못 읽어도 기본값으로 게임 진행
     }
@@ -104,6 +109,7 @@ class GameData extends ChangeNotifier {
     await p.setBool(_kMix, mixShapes);
     await p.setString(_kDailyDate, dailyDate);
     await p.setInt(_kDailyStreak, dailyStreak);
+    await p.setInt(_kTreasures, treasures);
   }
 
   void _changed() {
@@ -113,6 +119,11 @@ class GameData extends ChangeNotifier {
 
   void setLevel(int value) {
     level = value;
+    _changed();
+  }
+
+  void addTreasures(int amount) {
+    treasures += amount;
     _changed();
   }
 
@@ -238,5 +249,6 @@ class GameData extends ChangeNotifier {
     mixShapes = true;
     dailyDate = '';
     dailyStreak = 0;
+    treasures = 0;
   }
 }

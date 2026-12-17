@@ -4,6 +4,7 @@ import '../models/game_data.dart';
 import '../widgets/bottle_painter.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/theme_background.dart';
+import '../widgets/treasure.dart';
 import 'game_screen.dart';
 import 'popups.dart';
 import 'shop_sheet.dart';
@@ -78,6 +79,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   child: Row(
                     children: [
                       CoinPill(coins: data.coins),
+                      const SizedBox(width: 8),
+                      // 지금까지 모은 보물 수
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(30),
+                          border: Border.all(color: const Color(0xFFC4B5FD).withValues(alpha: 0.6)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const TreasureIcon(color: 3, size: 26),
+                            const SizedBox(width: 4),
+                            Text('${data.treasures}',
+                                key: const ValueKey('treasure_count'),
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                          ],
+                        ),
+                      ),
                       const Spacer(),
                       RoundIconButton(
                         key: const ValueKey('daily_button'),

@@ -14,6 +14,7 @@ import '../utils/sound_manager.dart';
 import '../widgets/bottle_painter.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/theme_background.dart';
+import '../widgets/treasure.dart';
 import 'popups.dart';
 
 /// 한 번의 붓기 애니메이션 정보 (보드 좌표)
@@ -46,6 +47,26 @@ class _Pour {
   });
 }
 
+/// 잠깐 떠올랐다 사라지는 칭찬·콤보·보물 이름 글자
+class _FloatText {
+  final String text;
+  final Offset pos; // 보드 좌표 (가운데)
+  final Duration start;
+  final Color color;
+  final double size;
+  _FloatText(this.text, this.pos, this.start, this.color, this.size);
+}
+
+/// 날아오르는 병 하나 (그림 그리기용)
+class _Flight {
+  final BottleSkin skin;
+  final int color;
+  final Offset from; // 병 가운데
+  final Offset to; // 진열대 칸 가운데
+  final double t; // 0..1
+  _Flight(this.skin, this.color, this.from, this.to, this.t);
+}
+
 class GameScreen extends StatefulWidget {
   final bool adsEnabled;
   const GameScreen({super.key, this.adsEnabled = true});
@@ -67,7 +88,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   // 보드 배치 (논리 좌표, FittedBox 로 화면에 맞춤)
   static const double _slotW = 82;
   static const double _slotH = 250;
-  static const double _topMargin = 70;
+  static const double _shelfTop = 4; // 위쪽 보물 진열대
+  static const double _shelfH = 52;
+  static const double _topMargin = 126;
 
   final GameData _data = GameData.instance;
 
@@ -105,6 +128,22 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   final Map<int, Duration> _corkStart = {};
   final List<ParticleBurst> _bursts = [];
   static const Duration _corkDuration = Duration(milliseconds: 650);
+
+  // 완성된 병 → 위로 '슝' 날아올라 보물로 변신 → 진열대에 쏙
+  static const Duration _flyDelay = Duration(milliseconds: 520);
+  static const Duration _flyDuration = Duration(milliseconds: 1050);
+  static const double _landAt = 0.78; // 진열대에 닿는 시점 (비행 구간 비율)
+  final Map<int, Duration> _flyStart = {}; // 병 번호 → 날아오르기 시작 시각
+  final List<int> _trophyOrder = []; // 완성된 순서 (병 번호)
+  final Set<int> _launched = {};
+  final Map<int, Duration> _landedAt = {};
+  final List<_FloatText> _texts = [];
+  int _treasureSlots = 0;
+  int _lastCompleteMove = -10;
+  int _combo = 0;
+  int _praise = 0;
+  bool _splashDone = false;
+  static const _praises = ['좋아요!', '멋져요!', '훌륭해요!', '완벽해요!', '최고예요!', '대단해요!'];
 
   BannerAd? _banner;
   bool _bannerLoaded = false;
@@ -197,6 +236,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _selected = null;
     _hint = null;
     _corkStart.clear();
+    _flyStart.clear();
+    _trophyOrder.clear();
+    _launched.clear();
+    _landedAt.clear();
+    _texts.clear();
+    _combo = 0;
+    _lastCompleteMove = -10;
+    _treasureSlots = {for (final b in _initial) ...b.layers}.length;
     _levelRequest++; // 병이 다시 떨어지는 등장 애니메이션
     _bottleKeys = List.generate(_bottles.length, (_) => GlobalKey());
   }
@@ -205,6 +252,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   void _onBottleTap(int index) {
     if (_busy) return;
+    if (_flyStart.containsKey(index)) return; // 이미 보물이 되어 날아간 자리
     _clearHint();
     final tapped = _bottles[index];
     final sel = _selected;
@@ -214,7 +262,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         SoundManager.haptic(HapticKind.light);
         return;
       }
-      SoundManager.play(Sfx.select);
+      SoundManager.playOneOf(const [Sfx.select, Sfx.select2]);
       SoundManager.haptic(HapticKind.select);
       setState(() => _selected = index);
       return;
@@ -286,6 +334,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
     _history.add([for (final b in _bottles) b.clone()]);
     _pourSoundPlayed = false;
+    _splashDone = false;
     setState(() {
       _selected = null;
       _pour = _Pour(
@@ -309,8 +358,24 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   void _onPourTick() {
     if (_pour != null && !_pourSoundPlayed && _pourCtrl.value >= _moveEnd) {
       _pourSoundPlayed = true;
-      SoundManager.play(Sfx.pour);
+      SoundManager.playOneOf(const [Sfx.pour, Sfx.pour2, Sfx.pour3]);
       SoundManager.haptic(HapticKind.light);
+    }
+    // 물줄기가 닿는 순간 작은 물방울 튀김
+    final p = _pour;
+    if (p != null && !_splashDone && _pourCtrl.value >= _moveEnd + 0.06) {
+      _splashDone = true;
+      final y = p.targetTopLeft.dy + BottleRenderer.surfaceY(p.dstSkin, p.targetStartUnits.toDouble());
+      _bursts.add(ParticleBurst.around(
+        Offset(p.targetTopLeft.dx + BottleGeom.width / 2, y),
+        waterColor(p.color),
+        _fxClock.value,
+        count: 12,
+        speed: 120,
+        life: const Duration(milliseconds: 600),
+        seed: _moves * 13 + p.to,
+      ));
+      _startFx();
     }
   }
 
@@ -361,7 +426,22 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       final mouth = _slotTopLeft(p.to) + const Offset(BottleGeom.width / 2, 4);
       _bursts.add(ParticleBurst.around(mouth, waterColor(target.topColor!), now + const Duration(milliseconds: 180),
           seed: _moves * 31 + p.to));
+      // 잠시 뒤 보물이 되어 날아오름
+      _flyStart[p.to] = now + _flyDelay;
+      _trophyOrder.add(p.to);
+      // 칭찬과 연속 완성 콤보
+      _combo = (_moves - _lastCompleteMove <= 2) ? _combo + 1 : 1;
+      _lastCompleteMove = _moves;
+      final above = mouth.translate(0, -34);
+      _texts.add(_FloatText(_praises[_praise++ % _praises.length], above, now, Colors.white, 22));
+      if (_combo >= 2) {
+        _texts.add(_FloatText('COMBO x$_combo', above.translate(0, -30), now + const Duration(milliseconds: 120),
+            const Color(0xFFFFD54F), 26));
+        Future<void>.delayed(const Duration(milliseconds: 160), () => SoundManager.play(Sfx.combo));
+      }
       _startFx();
+    } else {
+      SoundManager.play(Sfx.splash);
     }
     if (_bottles.every((b) => b.isEmpty || b.isCompleted)) {
       _onWin();
@@ -385,8 +465,46 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final now = _fxBase + elapsed;
     _fxClock.value = now;
     _bursts.removeWhere((b) => now - b.start > b.life);
+    _texts.removeWhere((t) => now - t.start > const Duration(milliseconds: 1200));
+    // 보물 비행: 출발 소리, 도착 소리와 반짝임
+    for (final e in _flyStart.entries) {
+      final i = e.key;
+      if (!_launched.contains(i) && now >= e.value) {
+        _launched.add(i);
+        SoundManager.play(Sfx.whoosh);
+        SoundManager.haptic(HapticKind.light);
+      }
+      final land = e.value + _flyDuration * _landAt;
+      if (!_landedAt.containsKey(i) && now >= land && i < _bottles.length && _bottles[i].isCompleted) {
+        _landedAt[i] = now;
+        final color = _bottles[i].layers.first;
+        final slot = _treasureSlotCenter(_trophyOrder.indexOf(i));
+        SoundManager.play(Sfx.treasure);
+        Future<void>.delayed(const Duration(milliseconds: 140), () => SoundManager.play(Sfx.sparkle));
+        SoundManager.haptic(HapticKind.medium);
+        _bursts.add(ParticleBurst.around(slot, waterColor(color), now, count: 24, speed: 170, seed: i * 17 + _moves));
+        _texts.add(_FloatText(treasureName(color), slot.translate(0, 44), now, const Color(0xFFFFE082), 15));
+        _data.addTreasures(1);
+      }
+    }
     final corksRunning = _corkStart.values.any((s) => now - s < _corkDuration);
-    if (_bursts.isEmpty && !corksRunning) _fxTicker.stop();
+    final flying = _flyStart.values.any((s) => now < s + _flyDuration);
+    final landing = _landedAt.values.any((s) => now - s < const Duration(milliseconds: 600));
+    if (_bursts.isEmpty && !corksRunning && !flying && !landing && _texts.isEmpty) _fxTicker.stop();
+  }
+
+  /// 진열대 칸 가운데 (보드 좌표)
+  Offset _treasureSlotCenter(int k) {
+    final width = _boardSize(_bottles.length).width;
+    final m = math.max(1, _treasureSlots);
+    final cell = math.min(46.0, (width - 24) / m);
+    final x = width / 2 - cell * m / 2 + cell * (k + 0.5);
+    return Offset(x, _shelfTop + _shelfH / 2);
+  }
+
+  double get _treasureCell {
+    final width = _boardSize(_bottles.length).width;
+    return math.min(46.0, (width - 24) / math.max(1, _treasureSlots));
   }
 
   double _corkT(int i) {
@@ -406,7 +524,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _data.addCoins(reward);
     _data.setLevel(cleared + 1);
 
-    await Future<void>.delayed(const Duration(milliseconds: 650));
+    // 마지막 보물이 진열대에 들어갈 때까지 기다림
+    var wait = const Duration(milliseconds: 650);
+    if (_flyStart.isNotEmpty) {
+      final lastLand = _flyStart.values.reduce((a, b) => a > b ? a : b) + _flyDuration * _landAt;
+      final left = lastLand - _fxClock.value + const Duration(milliseconds: 500);
+      if (left > wait) wait = left;
+    }
+    await Future<void>.delayed(wait);
     if (!mounted) return;
     SoundManager.play(Sfx.win);
     SoundManager.haptic(HapticKind.heavy);
@@ -434,7 +559,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       barrierColor: Colors.black54,
       transitionDuration: const Duration(milliseconds: 420),
       pageBuilder: (_, __, ___) => _ClearDialog(
-          level: cleared, reward: reward, moves: _moves, stars: _itemsUsed == 0 ? 3 : (_itemsUsed <= 2 ? 2 : 1)),
+          level: cleared,
+          reward: reward,
+          moves: _moves,
+          stars: _itemsUsed == 0 ? 3 : (_itemsUsed <= 2 ? 2 : 1),
+          treasures: [for (final i in _trophyOrder) if (i < _bottles.length) _bottles[i].layers.first]),
       transitionBuilder: (_, anim, __, child) => ScaleTransition(
         scale: CurvedAnimation(parent: anim, curve: Curves.elasticOut),
         child: FadeTransition(opacity: anim, child: child),
@@ -486,6 +615,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _moves = math.max(0, _moves - 1);
       _selected = null;
       _corkStart.removeWhere((i, _) => i >= _bottles.length || !_bottles[i].isCompleted);
+      // 되돌려서 다시 미완성이 된 병은 보물에서 빠지고 제자리로 돌아옴
+      final gone = [for (final i in _flyStart.keys) if (i >= _bottles.length || !_bottles[i].isCompleted) i];
+      for (final i in gone) {
+        _flyStart.remove(i);
+        _launched.remove(i);
+        if (_landedAt.remove(i) != null) _data.addTreasures(-1);
+        _trophyOrder.remove(i);
+      }
     });
   }
 
@@ -853,6 +990,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
+                // 위쪽 보물 진열대
+                _treasureShelf(size.width),
                 // 줄마다 유리 선반
                 for (int row = 0; row < (n <= 5 ? 1 : 2); row++) _shelf(row, n),
                 for (int i = 0; i < n; i++) _bottleSlot(i, p, progress),
@@ -895,6 +1034,15 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                       }),
                     ),
                   ),
+                // 보물로 변하며 날아오르는 병
+                if (_flyStart.isNotEmpty)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(painter: _FlightPainter(_flights())),
+                    ),
+                  ),
+                // 칭찬·콤보·보물 이름
+                for (final t in _texts) _floatText(t),
                 // 반짝이 파티클
                 if (_bursts.isNotEmpty)
                   Positioned.fill(
@@ -906,6 +1054,151 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             ),
           );
         },
+      ),
+    );
+  }
+
+  List<_Flight> _flights() {
+    final now = _fxClock.value;
+    final out = <_Flight>[];
+    for (final e in _flyStart.entries) {
+      final i = e.key;
+      if (i >= _bottles.length || now < e.value) continue;
+      final t = (now - e.value).inMicroseconds / _flyDuration.inMicroseconds;
+      if (t >= _landAt) continue;
+      out.add(_Flight(
+        _skinOf(i),
+        _bottles[i].layers.first,
+        _slotTopLeft(i) + BottleGeom.center,
+        _treasureSlotCenter(_trophyOrder.indexOf(i)),
+        t,
+      ));
+    }
+    return out;
+  }
+
+  Widget _floatText(_FloatText f) {
+    final ms = (_fxClock.value - f.start).inMilliseconds;
+    if (ms < 0) return const SizedBox.shrink();
+    final t = (ms / 1200).clamp(0.0, 1.0);
+    final pop = Curves.elasticOut.transform((ms / 450).clamp(0.0, 1.0));
+    final fade = t < 0.65 ? 1.0 : 1 - (t - 0.65) / 0.35;
+    return Positioned(
+      left: f.pos.dx - 110,
+      width: 220,
+      top: f.pos.dy - 20 - 34 * Curves.easeOut.transform(t),
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: fade.clamp(0.0, 1.0),
+          child: Transform.scale(
+            scale: 0.4 + 0.6 * pop,
+            child: Text(
+              f.text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: f.color,
+                fontSize: f.size,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+                shadows: [
+                  Shadow(color: const Color(0xFF6366F1).withValues(alpha: 0.9), blurRadius: 14),
+                  const Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 2)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 화면 위 보물 진열대: 빈 칸은 흐린 자리, 모은 보물은 반짝이며 쏙 들어감
+  Widget _treasureShelf(double boardWidth) {
+    final m = _treasureSlots;
+    if (m == 0) return const SizedBox.shrink();
+    final cell = _treasureCell;
+    final shelfW = cell * m + 18;
+    final now = _fxClock.value;
+    return Positioned(
+      key: const ValueKey('treasure_shelf'),
+      left: boardWidth / 2 - shelfW / 2,
+      top: _shelfTop,
+      width: shelfW,
+      height: _shelfH,
+      child: IgnorePointer(
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.white.withValues(alpha: 0.14),
+                const Color(0xFF312E81).withValues(alpha: 0.35),
+                const Color(0xFF1E1B4B).withValues(alpha: 0.55),
+              ],
+            ),
+            border: Border.all(color: const Color(0xFFFFD54F).withValues(alpha: 0.45), width: 1),
+            boxShadow: [
+              BoxShadow(color: const Color(0xFF818CF8).withValues(alpha: 0.3), blurRadius: 16),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (int k = 0; k < m; k++)
+                SizedBox(
+                  width: cell,
+                  height: _shelfH,
+                  child: Builder(builder: (context) {
+                    final idx = k < _trophyOrder.length ? _trophyOrder[k] : null;
+                    final landed = idx == null ? null : _landedAt[idx];
+                    if (idx == null || landed == null || idx >= _bottles.length) {
+                      return Center(
+                        child: Container(
+                          width: cell * 0.62,
+                          height: cell * 0.62,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.black.withValues(alpha: 0.25),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                          ),
+                          child: Icon(Icons.auto_awesome_rounded,
+                              size: cell * 0.3, color: Colors.white.withValues(alpha: 0.18)),
+                        ),
+                      );
+                    }
+                    final dt = (now - landed).inMilliseconds / 520;
+                    final scale = 1 + 0.5 * (1 - Curves.elasticOut.transform(dt.clamp(0.0, 1.0)));
+                    return Center(
+                      child: Transform.scale(
+                        scale: scale,
+                        child: TreasureIcon(
+                          key: ValueKey('treasure_$k'),
+                          color: _bottles[idx].layers.first,
+                          size: cell * 0.92,
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 보물이 떠난 자리: 은은한 빛 받침
+  Widget _pedestal(int i) {
+    final color = _bottles[i].isEmpty ? Colors.white : waterColor(_bottles[i].layers.first);
+    final s = _flyStart[i]!;
+    final t = ((_fxClock.value - s).inMilliseconds / 900).clamp(0.0, 1.0);
+    return IgnorePointer(
+      child: CustomPaint(
+        key: ValueKey('pedestal_$i'),
+        size: BottleGeom.size,
+        painter: _PedestalPainter(color, 1 - t * 0.55),
       ),
     );
   }
@@ -976,7 +1269,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             height: BottleGeom.height,
             child: isSource
                 ? null
-                : TweenAnimationBuilder<double>(
+                : _launched.contains(i)
+                    ? _pedestal(i)
+                    : TweenAnimationBuilder<double>(
                     key: ValueKey('enter_${_levelRequest}_$i'),
                     tween: Tween(begin: 0, end: 1),
                     duration: Duration(milliseconds: total),
@@ -1015,7 +1310,9 @@ class _ClearDialog extends StatelessWidget {
   final int reward;
   final int moves;
   final int stars;
-  const _ClearDialog({required this.level, required this.reward, required this.moves, required this.stars});
+  final List<int> treasures;
+  const _ClearDialog(
+      {required this.level, required this.reward, required this.moves, required this.stars, required this.treasures});
 
   /// 별이 하나씩 튀어나오는 연출
   Widget _star(int index, double size) {
@@ -1073,6 +1370,28 @@ class _ClearDialog extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text('레벨 $level 완료 · $moves번 이동',
                     style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w600)),
+                if (treasures.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text('보물 ${treasures.length}개 수집!',
+                      style: const TextStyle(color: Color(0xFFFFE082), fontSize: 13, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 2,
+                    children: [
+                      for (int k = 0; k < treasures.length; k++)
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: 1),
+                          duration: Duration(milliseconds: 500 + k * 120),
+                          builder: (context, t, child) {
+                            final v = Interval((k * 120) / (500 + k * 120), 1, curve: Curves.elasticOut).transform(t);
+                            return Transform.scale(scale: v, child: child);
+                          },
+                          child: TreasureIcon(color: treasures[k], size: 34),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 18),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
@@ -1134,4 +1453,158 @@ class _ClearDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// 완성된 병이 살짝 떠올랐다가 '슝' 하고 진열대로 날아가며 보물로 변하는 그림
+class _FlightPainter extends CustomPainter {
+  final List<_Flight> flights;
+  _FlightPainter(this.flights);
+
+  static const double _landAt = 0.78;
+
+  Offset _bezier(Offset a, Offset b, Offset c, double t) =>
+      a * ((1 - t) * (1 - t)) + b * (2 * (1 - t) * t) + c * (t * t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final f in flights) {
+      final lifted = f.from.translate(0, -22);
+      final ctrl = Offset(f.from.dx + (f.to.dx - f.from.dx) * 0.15, f.to.dy + 20);
+      Offset pos;
+      double scale, bottleA, gemA, gemSize, angle;
+      double u = 0;
+      if (f.t < 0.16) {
+        // 준비: 반짝이며 살짝 떠오름
+        final k = Curves.easeOutBack.transform(f.t / 0.16);
+        pos = Offset.lerp(f.from, lifted, k)!;
+        scale = 1 + 0.08 * k;
+        bottleA = 1;
+        gemA = 0;
+        gemSize = 0;
+        angle = 0.0001;
+      } else {
+        u = ((f.t - 0.16) / (_landAt - 0.16)).clamp(0.0, 1.0);
+        final e = Curves.easeInOutCubic.transform(u);
+        pos = _bezier(lifted, ctrl, f.to, e);
+        scale = 1.08 + (0.2 - 1.08) * e;
+        bottleA = 1 - Curves.easeIn.transform(((u - 0.35) / 0.4).clamp(0.0, 1.0));
+        gemA = Curves.easeOut.transform(((u - 0.3) / 0.4).clamp(0.0, 1.0));
+        gemSize = 26 + 16 * e;
+        angle = 0.35 * math.sin(u * math.pi * 2) * (1 - u) + 0.0001;
+        // 꼬리 반짝이
+        for (int k = 1; k <= 9; k++) {
+          final uk = u - k * 0.035;
+          if (uk <= 0) break;
+          final q = _bezier(lifted, ctrl, f.to, Curves.easeInOutCubic.transform(uk));
+          final fade = 1 - k / 10;
+          _twinkle(canvas, q, 5 * fade + 1,
+              (k.isEven ? const Color(0xFFFFE082) : waterColor(f.color)).withValues(alpha: 0.85 * fade));
+        }
+      }
+      // 빛 오라
+      canvas.drawCircle(
+        pos,
+        30 * scale + 10,
+        Paint()
+          ..color = waterColor(f.color).withValues(alpha: 0.45)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
+      );
+      if (bottleA > 0.01) {
+        canvas.saveLayer(
+          Rect.fromCenter(center: pos, width: 200, height: 260),
+          Paint()..color = Colors.white.withValues(alpha: bottleA),
+        );
+        canvas.translate(pos.dx, pos.dy);
+        canvas.scale(scale);
+        canvas.translate(-BottleGeom.center.dx, -BottleGeom.center.dy);
+        BottleRenderer.paint(
+          canvas,
+          skin: f.skin,
+          topLeft: Offset.zero,
+          segments: segmentsFor(BottleModel(layers: List.filled(BottleModel.maxCapacity, f.color))),
+          angle: angle,
+          completed: true,
+          corkT: 1,
+        );
+        canvas.restore();
+      }
+      if (gemA > 0.01) {
+        canvas.saveLayer(
+          Rect.fromCenter(center: pos, width: 120, height: 120),
+          Paint()..color = Colors.white.withValues(alpha: gemA),
+        );
+        TreasureArt.paint(canvas, pos, gemSize, f.color, shine: u);
+        canvas.restore();
+      }
+    }
+  }
+
+  void _twinkle(Canvas canvas, Offset c, double r, Color color) {
+    final p = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
+      ..close();
+    canvas.drawPath(p, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlightPainter old) => true;
+}
+
+/// 보물이 떠난 자리에 남는 은은한 빛 받침
+class _PedestalPainter extends CustomPainter {
+  final Color color;
+  final double glow; // 1 → 0.45 로 잦아듦
+  _PedestalPainter(this.color, this.glow);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final base = Offset(size.width / 2, size.height - 4);
+    // 위로 솟는 빛기둥
+    final beam = Rect.fromLTRB(size.width / 2 - 16, size.height * 0.35, size.width / 2 + 16, size.height - 4);
+    canvas.drawRect(
+      beam,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [color.withValues(alpha: 0.32 * glow), color.withValues(alpha: 0)],
+        ).createShader(beam)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: base, width: 50, height: 12),
+      Paint()
+        ..color = color.withValues(alpha: 0.55 * glow)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: base, width: 34, height: 7),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = Colors.white.withValues(alpha: 0.5 * glow),
+    );
+    final star = Paint()..color = const Color(0xFFFFE082).withValues(alpha: 0.8 * glow);
+    for (final o in const [Offset(-12, -26), Offset(10, -46), Offset(2, -70)]) {
+      final c = base + o;
+      const r = 3.0;
+      canvas.drawPath(
+        Path()
+          ..moveTo(c.dx, c.dy - r)
+          ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
+          ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
+          ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
+          ..close(),
+        star,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PedestalPainter old) => old.color != color || old.glow != glow;
 }

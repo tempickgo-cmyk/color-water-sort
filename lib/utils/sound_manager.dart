@@ -14,7 +14,16 @@ enum Sfx {
   undo('undo.mp3'), // 되돌리기
   coin('coin.mp3'), // 코인 받기
   unlock('unlock.mp3'), // 구매·잠금 해제·빈 병 추가
-  hint('hint.mp3'); // 힌트
+  hint('hint.mp3'), // 힌트
+  // 5차: 수집품 연출과 다양한 효과음
+  whoosh('whoosh.mp3'), // 완성된 병이 위로 '슝'
+  sparkle('sparkle.mp3'), // 반짝반짝 (보물로 변신)
+  treasure('treasure.mp3'), // 보물 진열대에 쏙
+  combo('combo.mp3'), // 연속 완성 콤보
+  pour2('pour2.mp3'), // 물 붓기 2 (졸졸)
+  pour3('pour3.mp3'), // 물 붓기 3 (꿀렁)
+  select2('select2.mp3'), // 병 고르기 2
+  splash('splash.mp3'); // 물이 닿는 '첨벙'
 
   const Sfx(this.file);
   final String file;
@@ -102,6 +111,14 @@ class SoundManager with WidgetsBindingObserver {
   }
 
   static bool _musicAllowed = false;
+
+  static int _variant = 0;
+
+  /// 같은 동작도 매번 조금씩 다른 소리가 나도록 번갈아 재생
+  static Future<void> playOneOf(List<Sfx> options) {
+    _variant = (_variant + 1 + DateTime.now().microsecond % 2) % options.length;
+    return play(options[_variant]);
+  }
 
   static Future<void> play(Sfx sfx) async {
     if (!GameData.instance.soundOn || skipPlugin) return;

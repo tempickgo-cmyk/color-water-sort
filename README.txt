@@ -1,19 +1,21 @@
 컬러 워터 소트 (color_water_sort) - 테스트 빌드용 전체 프로젝트
 =================================================================
 
-프로젝트 폴더 구조 (4차 업그레이드)
+프로젝트 폴더 구조 (5차 업그레이드)
   pubspec.yaml                      패키지: google_mobile_ads, shared_preferences, audioplayers
-  assets/sounds/                    효과음 10개(select, pour, cork_pop, win, tap, error, undo, coin, unlock, hint)
+  assets/sounds/                    효과음 18개(select, select2, pour, pour2, pour3, splash, cork_pop, whoosh, sparkle,
+                                    treasure, combo, win, tap, error, undo, coin, unlock, hint)
                                     + 배경음악 bgm.mp3 (모두 임시 음원, 같은 이름으로 교체 가능)
   lib/main.dart                     앱 시작, 저장 데이터 불러오기, 광고/사운드 초기화
   lib/models/bottle_model.dart      병 데이터와 붓기 규칙
-  lib/models/cosmetics.dart         병 모양 6종(시험관, 플라스크, 다이아몬드, 하트, 별, 물방울), 배경 테마 3종과 가격
-  lib/models/game_data.dart         레벨, 코인, 스킨·테마, 소리·음악·진동·모양 섞기 설정, 7일 출석 보상 저장
+  lib/models/cosmetics.dart         병 모양 10종(시험관, 플라스크, 다이아몬드, 하트, 별, 물방울, 호리병, 항아리, 마법 물약병, 모래시계), 마개 5종, 배경 테마 3종과 가격
+  lib/models/game_data.dart         레벨, 코인, 스킨·테마, 소리·음악·진동·모양 섞기 설정, 7일 출석 보상, 모은 보물 수 저장
   lib/utils/level_generator.dart    100% 풀리는 역산(Reverse Shuffle) 레벨 생성기
   lib/utils/ad_helper.dart          배너 / 3판마다 전면 / 보상형 광고
   lib/utils/sound_manager.dart      audioplayers 효과음·배경음악 + 햅틱 진동 (파일이 없어도 오류 없음, 앱이 뒤로 가면 음악 멈춤)
   lib/utils/hint_solver.dart        힌트용 풀이 계산기, 더 옮길 수 없는 막힘 판정
   lib/widgets/bottle_painter.dart   유리병·액체 입체 렌더링, 60도 붓기 물줄기, 코르크, 파티클
+  lib/widgets/treasure.dart         보물 8종(보석, 왕관, 트로피, 별 훈장, 하트, 물약, 다이아몬드, 구슬) 그림
   lib/widgets/theme_background.dart 움직이는 배경 3종
   lib/widgets/game_ui.dart          3D 버튼, 코인 표시, 둥근 아이콘 버튼, 유리 패널
   lib/screens/home_screen.dart      로비 (로고, 레벨, PLAY, 상점, 배경 테마, 출석 보상, 설정)
@@ -21,6 +23,19 @@
   lib/screens/shop_sheet.dart       상점/테마 팝업 (코인 구매, 광고로 열기)
   lib/screens/game_screen.dart      플레이 화면, 병마다 다른 모양, 포물선 붓기, 힌트, 막힘 안내, 아이템, 클리어 팝업
   test/                             레벨 1~150 풀이·힌트 검사, 화면·붓기·힌트·출석·설정·상점 위젯 테스트
+
+5차 업그레이드에서 바뀐 것 (병 디자인, 보물 수집, 화려한 이펙트)
+1. 새 병 4종: 호리병(450코인, 허리에 빨간 끈과 술), 항아리 병(550코인, 금테와 물결무늬),
+   마법 물약병(650코인, 동그란 유리구슬 몸통과 금테), 모래시계 병(700코인, 금판과 금기둥).
+   스페셜 스테이지(5판마다)에는 10가지 모양이 모두 나옴.
+2. 마개 5종: 코르크, 황금 캡(다이아몬드·모래시계), 하트 마개(하트 병), 별 마개(별 병), 보석 마개(물약병).
+3. 보물 수집: 병 하나를 한 색으로 다 채우면 마개가 닫히고, 살짝 떠올랐다가 '슝' 하고 화면 위
+   보물 진열대로 날아가며 보물로 변해 칸에 쏙 들어감. 떠난 자리엔 빛 받침이 남음.
+   색깔마다 보물이 정해져 있음(예: 블루 왕관, 골드 별 훈장). 진열대가 다 차면 클리어.
+   되돌리기로 완성이 풀리면 보물도 병으로 돌아옴. 클리어 창에 모은 보물, 로비에 지금까지 모은 보물 수.
+4. 이펙트: 물이 닿을 때 물방울 튀김, 완성 때 '좋아요! 멋져요!' 칭찬 글자, 연속 완성 'COMBO x2',
+   날아가는 보물 꼬리 반짝이, 도착 때 반짝이 폭발.
+5. 효과음 8개 추가: 슝, 반짝반짝, 보물 도착, 콤보, 첨벙, 물 붓기 2종·고르기 1종(번갈아 재생).
 
 4차 업그레이드에서 바뀐 것 (프리미엄 UI)
 1. 배경: 다크 인디고 → 미드나잇 그라데이션, 천천히 떠다니는 보라·남색·하늘색 빛 번짐,

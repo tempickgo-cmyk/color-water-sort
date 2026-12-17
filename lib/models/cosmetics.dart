@@ -7,15 +7,32 @@ enum BottleSkin {
   diamond('다이아몬드 병', 800),
   heart('하트 병', 500),
   star('별 병', 600),
-  drop('물방울 병', 400);
+  drop('물방울 병', 400),
+  // 5차: 새 병 디자인
+  gourd('호리병', 450),
+  vase('항아리 병', 550),
+  potion('마법 물약병', 650),
+  hourglass('모래시계 병', 700);
 
   const BottleSkin(this.label, this.price);
   final String label;
   final int price;
 
-  /// 마개 모양: 황금 캡을 쓰는 고급 병
-  bool get goldenCap => this == BottleSkin.diamond || this == BottleSkin.star;
+  /// 완성됐을 때 닫히는 마개 모양
+  CapStyle get cap => switch (this) {
+        BottleSkin.diamond || BottleSkin.hourglass => CapStyle.golden,
+        BottleSkin.heart => CapStyle.heart,
+        BottleSkin.star => CapStyle.star,
+        BottleSkin.potion => CapStyle.gem,
+        _ => CapStyle.cork,
+      };
+
+  /// 황금빛 마개를 쓰는 고급 병
+  bool get goldenCap => cap != CapStyle.cork;
 }
+
+/// 마개 종류: 코르크, 황금 캡, 보석 마개, 하트 마개, 별 마개
+enum CapStyle { cork, golden, gem, heart, star }
 
 /// 배경 테마
 enum BgTheme {

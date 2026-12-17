@@ -46,6 +46,7 @@ class HintSolver {
   /// 아직 할 수 있는 이동이 하나라도 있는지 (완전히 막힘 판정용)
   static bool hasAnyMove(List<BottleModel> bottles) {
     for (int a = 0; a < bottles.length; a++) {
+      if (bottles[a].isCompleted) continue; // 완성된 병은 보물이 되어 움직일 수 없음
       for (int b = 0; b < bottles.length; b++) {
         if (a != b && bottles[a].canPourInto(bottles[b])) return true;
       }

@@ -2,6 +2,7 @@ import 'package:color_water_sort/main.dart';
 import 'package:color_water_sort/models/cosmetics.dart';
 import 'package:color_water_sort/models/game_data.dart';
 import 'package:color_water_sort/screens/home_screen.dart';
+import 'package:color_water_sort/utils/hint_solver.dart';
 import 'package:color_water_sort/utils/level_generator.dart';
 import 'package:color_water_sort/utils/sound_manager.dart';
 import 'package:color_water_sort/widgets/bottle_painter.dart';
@@ -136,6 +137,42 @@ void main() {
     await tester.tap(find.widgetWithText(Tab, '배경 테마'));
     await _settle(tester, frames: 6);
     expect(find.text('몽환적 오로라'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('병을 다 채우면 보물이 되어 진열대로 날아가고, 다 모으면 클리어', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(const ColorWaterSortApp(adsEnabled: false));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('play_button')));
+    await _settle(tester, frames: 6);
+    for (int i = 0; i < 60 && find.byKey(const ValueKey('bottle_0')).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    expect(find.byKey(const ValueKey('treasure_shelf')), findsOneWidget);
+    final level = LevelGenerator.generateLevel(1);
+    final colors = {for (final b in level) ...b.layers}.length;
+    final path = HintSolver.solve([for (final b in level) List<int>.from(b.layers)]);
+    expect(path, isNotEmpty);
+
+    bool sawFlight = false;
+    for (int k = 0; k < path.length; k += 2) {
+      await tester.tap(find.byKey(ValueKey('bottle_${path[k]}')));
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tap(find.byKey(ValueKey('bottle_${path[k + 1]}')));
+      // 붓기 + 마개 + 날아오르기까지 조금씩 지켜봄
+      for (int f = 0; f < 30; f++) {
+        await tester.pump(const Duration(milliseconds: 80));
+        if (find.byKey(ValueKey('pedestal_${path[k + 1]}')).evaluate().isNotEmpty) sawFlight = true;
+      }
+      expect(tester.takeException(), isNull);
+    }
+    expect(sawFlight, isTrue);
+    await _settle(tester, frames: 25);
+    expect(GameData.instance.treasures, colors);
+    expect(find.text('CLEAR!'), findsOneWidget);
+    expect(find.text('보물 $colors개 수집!'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
