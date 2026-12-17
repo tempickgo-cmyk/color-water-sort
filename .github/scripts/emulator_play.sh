@@ -2,6 +2,8 @@
 # 에뮬레이터에서 앱을 켜고 로비 → PLAY → 물 붓기까지 눌러 보며 화면을 찍는 스크립트
 set -u
 PKG=com.colorwatersort.color_water_sort
+# 부팅 직후에는 시스템 앱들이 몰려서 느리므로 잠시 기다림
+sleep 45
 adb install -r app.apk
 adb logcat -c
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
@@ -10,7 +12,15 @@ SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
 W=${SIZE%x*}; H=${SIZE#*x}
 echo "screen ${W}x${H}"
 tap() { adb shell input tap $((W*$1/100)) $((H*$2/100)); }
-shot() { adb exec-out screencap -p > "$1.png"; }
+# '응답 없음' 창이 떠 있으면 기록하고 '기다리기'로 닫음 (어느 앱의 창인지 로그에 남김)
+anr() {
+  if adb shell dumpsys window | grep -q "Application Not Responding"; then
+    echo "ANR dialog seen before $1:"; adb shell dumpsys window | grep "Application Not Responding" | head -2
+    adb exec-out screencap -p > "anr_$1.png"
+    adb shell input keyevent 4; sleep 2
+  fi
+}
+shot() { anr "$1"; adb exec-out screencap -p > "$1.png"; }
 
 shot shot0_daily               # 처음 켜면 출석 보상 창이 뜸
 adb shell input keyevent 4; sleep 2   # 뒤로 가기로 닫기
