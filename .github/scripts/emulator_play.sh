@@ -4,6 +4,8 @@ set -u
 PKG=com.colorwatersort.color_water_sort
 # 부팅 직후에는 시스템 앱들이 몰려서 느리므로 잠시 기다림
 sleep 45
+# 다른 시스템 앱(런처 등)의 '응답 없음' 창이 화면을 가리지 않게 끔
+adb shell settings put global hide_error_dialogs 1
 adb install -r app.apk
 adb logcat -c
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
@@ -23,7 +25,8 @@ anr() {
 shot() { anr "$1"; adb exec-out screencap -p > "$1.png"; }
 
 shot shot0_daily               # 처음 켜면 출석 보상 창이 뜸
-adb shell input keyevent 4; sleep 2   # 뒤로 가기로 닫기
+tap 50 62; sleep 3            # '받기' 눌러 출석 보상 받기 (창이 닫힘)
+shot shot0b_claimed
 shot shot1_home
 tap 50 71; sleep 8            # PLAY
 shot shot2_game
