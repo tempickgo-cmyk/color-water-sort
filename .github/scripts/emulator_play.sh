@@ -6,6 +6,9 @@ PKG=com.colorwatersort.color_water_sort
 sleep 45
 # 다른 시스템 앱(런처 등)의 '응답 없음' 창이 화면을 가리지 않게 끔
 adb shell settings put global hide_error_dialogs 1
+# 느린 에뮬레이터에서 런처가 계속 '응답 없음'을 띄워 화면을 가리므로 런처를 잠시 끔 (앱은 직접 실행)
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
+adb shell am force-stop com.google.android.apps.nexuslauncher || true
 adb install -r app.apk
 adb logcat -c
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
