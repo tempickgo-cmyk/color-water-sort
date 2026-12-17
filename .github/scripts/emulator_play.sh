@@ -27,9 +27,12 @@ anr() {
 }
 # 시스템 서비스(구글 플레이 서비스 등)가 죽으면서 앱이 같이 꺼진 경우를 기록하고 다시 켬
 alive() {
+  if [ "$(timeout 20 adb get-state 2>/dev/null)" != "device" ]; then
+    echo "EMULATOR GONE before $1 (the emulator itself stopped, not only the app)"; exit 3
+  fi
   if ! adb shell pidof $PKG >/dev/null; then
     echo "APP DIED before $1"
-    adb logcat -d | grep -E "Killing [0-9]+:$PKG|FATAL EXCEPTION" | tail -3
+    timeout 30 adb logcat -d | grep -E "Killing [0-9]+:$PKG|FATAL EXCEPTION" | tail -3
     adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 20
   fi
 }
