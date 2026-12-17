@@ -9,9 +9,38 @@ class BottleModel {
   /// 물음표 레벨: 아래에서부터 가려진 칸 수. 맨 위 칸은 항상 보임.
   int hidden;
 
-  BottleModel({required List<int> layers, this.hidden = 0}) : layers = List<int>.from(layers);
+  /// 얼음 병: 다른 병을 이만큼 더 완성하면 녹음 (0이면 얼음 없음). 얼어 있는 동안은 붓지도 받지도 못함.
+  int frozen;
 
-  BottleModel clone() => BottleModel(layers: List<int>.from(layers), hidden: hidden);
+  /// 자물쇠 병: 이 색의 병을 완성하면 열림 (-1이면 자물쇠 없음). 잠긴 동안은 붓지도 받지도 못함.
+  int lockColor;
+
+  BottleModel({required List<int> layers, this.hidden = 0, this.frozen = 0, this.lockColor = -1})
+      : layers = List<int>.from(layers);
+
+  BottleModel clone() =>
+      BottleModel(layers: List<int>.from(layers), hidden: hidden, frozen: frozen, lockColor: lockColor);
+
+  /// 얼음이나 자물쇠 때문에 지금은 손댈 수 없는 병
+  bool get blocked => frozen > 0 || lockColor >= 0;
+
+  /// 병 하나가 [color] 색으로 완성됐을 때: 얼음 병은 한 겹 녹고, 그 색 자물쇠는 열림.
+  /// 바뀐 병 번호와 종류(true = 다 녹음, false = 열림)를 돌려줌.
+  static List<(int, bool)> onBottleCompleted(List<BottleModel> bottles, int color) {
+    final changed = <(int, bool)>[];
+    for (int i = 0; i < bottles.length; i++) {
+      final b = bottles[i];
+      if (b.frozen > 0) {
+        b.frozen--;
+        if (b.frozen == 0 && b.lockColor < 0) changed.add((i, true));
+      }
+      if (b.lockColor == color) {
+        b.lockColor = -1;
+        if (b.frozen == 0) changed.add((i, false));
+      }
+    }
+    return changed;
+  }
 
   /// i 번째 칸(아래가 0)이 가려져 있는지
   bool isHidden(int i) => i < hidden;
@@ -53,6 +82,7 @@ class BottleModel {
   /// 이 병에서 target 병으로 물을 부을 수 있는지 판정
   bool canPourInto(BottleModel target) {
     if (isEmpty) return false;
+    if (blocked || target.blocked) return false;
     if (target.isFull) return false;
     if (identical(this, target)) return false;
     if (target.isEmpty) return true;

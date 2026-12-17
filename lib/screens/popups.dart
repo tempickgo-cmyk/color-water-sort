@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/game_data.dart';
 import '../utils/ad_helper.dart';
+import '../utils/notification_service.dart';
 import '../utils/sound_manager.dart';
 import '../widgets/game_ui.dart';
 
@@ -49,9 +50,17 @@ class _SettingsDialog extends StatelessWidget {
                       Icons.category_rounded, '가진 병 모양 섞어서 내기', data.mixShapes, (v) => data.setMixShapes(v), 'set_mix'),
                   _row(Icons.map_rounded, '게임 중 월드 맵 지역 배경', data.mapBackground, (v) => data.setMapBackground(v),
                       'set_map_bg'),
+                  _row(Icons.notifications_rounded, '알림 (오늘의 도전·룰렛)', data.notifOn, (v) {
+                    if (v) {
+                      NotificationService.enableFromSettings();
+                    } else {
+                      data.setNotif(false);
+                      NotificationService.reschedule();
+                    }
+                  }, 'set_notif'),
                   const SizedBox(height: 6),
                   Text(
-                    '5레벨마다 나오는 스페셜 스테이지에서는 모든 병 모양이 함께 나와요.',
+                    '5레벨마다 스페셜 스테이지, 20레벨마다 보스 스테이지가 나와요.',
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 12.5),
                   ),
                   const SizedBox(height: 18),

@@ -110,9 +110,50 @@ class _SkinShape {
   late final List<Offset> innerPoly = _sample(inner);
   late final double unitArea = _areaBelow(innerPoly, fillTop) / BottleModel.maxCapacity;
 
+  /// 7차 유리 광택: 병 안쪽 왼쪽 벽을 따라 휘는 긴 반사광, 그 옆 가는 반사광, 오른쪽 벽 빛
+  late final Path glossMain = _edgeStrip(left: true, from: 3.2, to: 8.6, yFrom: BottleGeom.rimH + 6, taper: 0.78);
+  late final Path glossThin = _edgeStrip(left: true, from: 10.4, to: 11.8, yFrom: BottleGeom.rimH + 16, taper: 0.5);
+  late final Path rimLight = _edgeStrip(left: false, from: 1.2, to: 3.4, yFrom: BottleGeom.rimH + 10, taper: 0.9);
+
+  /// 안쪽 벽에서 [from]~[to] 만큼 들어온 띠 (병 모양대로 휨). [taper] 는 위에서부터 띠가 이어지는 비율
+  Path _edgeStrip({required bool left, required double from, required double to, required double yFrom, required double taper}) {
+    final b = inner.getBounds();
+    final yTo = yFrom + (b.bottom - 6 - yFrom) * taper;
+    final a = <Offset>[], c = <Offset>[];
+    for (double y = yFrom; y <= yTo; y += 2) {
+      final ch = _chord(innerPoly, y);
+      if (ch == null) continue;
+      final (x0, x1) = ch;
+      final wdt = x1 - x0;
+      // 위아래 끝은 가늘게
+      final u = (y - yFrom) / math.max(1, yTo - yFrom);
+      final k = math.sin(math.pi * u.clamp(0.0, 1.0)).clamp(0.15, 1.0);
+      final f = math.min(from, wdt * 0.25), t = math.min(to, wdt * 0.25 + (to - from) * k);
+      final mid = (f + t) / 2, half = (t - f) / 2 * k;
+      if (left) {
+        a.add(Offset(x0 + mid - half, y));
+        c.add(Offset(x0 + mid + half, y));
+      } else {
+        a.add(Offset(x1 - mid + half, y));
+        c.add(Offset(x1 - mid - half, y));
+      }
+    }
+    final path = Path();
+    if (a.length < 2) return path;
+    path.moveTo(a.first.dx, a.first.dy);
+    for (final q in a.skip(1)) {
+      path.lineTo(q.dx, q.dy);
+    }
+    for (final q in c.reversed) {
+      path.lineTo(q.dx, q.dy);
+    }
+    return path..close();
+  }
+
   /// 4칸이 가득 찼을 때의 수면 높이 (하트·별 병은 몸통 위 목 일부까지만)
   double get fillTop => switch (skin) {
-        BottleSkin.heart || BottleSkin.star => 78,
+        BottleSkin.heart => 78,
+        BottleSkin.star => 60,
         BottleSkin.potion => 106,
         BottleSkin.gourd => 56,
         BottleSkin.vase => 40,
@@ -128,7 +169,7 @@ class _SkinShape {
         BottleSkin.flask => 36,
         BottleSkin.diamond => 40,
         BottleSkin.heart => 24,
-        BottleSkin.star => 24,
+        BottleSkin.star => 28,
         BottleSkin.drop => 30,
         BottleSkin.gourd => 22,
         BottleSkin.vase => 28,
@@ -212,27 +253,32 @@ class _SkinShape {
           ..lineTo(nr, top)
           ..close();
       case BottleSkin.star:
-        // 좁은 목 + 아래를 향한 큰 오각별
-        final nl = w / 2 - 9.5 + i, nr = w / 2 + 9.5 - i;
-        final rx = 28.5 - i * 1.4, ry = 33.0 - i * 1.6;
-        const inner = 0.47;
-        final cy = h - 2 - 33.0;
+        // 7차: 짧은 목 + 넓게 벌어지는 어깨 + 아래로 큰 오각별 (별 모양으로 깎은 향수병)
+        final nl = w / 2 - 11 + i, nr = w / 2 + 11 - i;
+        final rx = 28.0 - i * 1.3, ry = 46.0 - i * 1.5;
+        const inner = 0.56;
+        final cy = h - 2 - 46.0;
         Offset pt(double deg, double k) {
           final a = deg * math.pi / 180;
           return Offset(w / 2 + rx * k * math.cos(a), cy + ry * k * math.sin(a));
         }
-        final joinY = cy - ry * 0.42;
+        const neckEnd = 40.0;
+        final shoulderL = pt(234, 1);
         final path = Path()
           ..moveTo(nl, top)
-          ..lineTo(nl, joinY);
-        // 왼쪽 위 꼭짓점부터 화면 기준 반시계로 별 외곽
-        const seq = [234.0, 198.0, 162.0, 126.0, 90.0, 54.0, 18.0, 342.0, 306.0];
+          ..lineTo(nl, neckEnd)
+          ..quadraticBezierTo(nl, neckEnd + 14, (nl + shoulderL.dx) / 2 - 2, (neckEnd + shoulderL.dy) / 2 + 4)
+          ..lineTo(shoulderL.dx, shoulderL.dy);
+        // 왼쪽 위 꼭짓점부터 화면 기준 반시계로 별 아래쪽 외곽
+        const seq = [198.0, 162.0, 126.0, 90.0, 54.0, 18.0, 342.0, 306.0];
         for (int k = 0; k < seq.length; k++) {
-          final q = pt(seq[k], k.isEven ? 1 : inner);
+          final q = pt(seq[k], k.isEven ? inner : 1);
           path.lineTo(q.dx, q.dy);
         }
+        final shoulderR = pt(306, 1);
         path
-          ..lineTo(nr, joinY)
+          ..lineTo((nr + shoulderR.dx) / 2 + 2, (neckEnd + shoulderR.dy) / 2 + 4)
+          ..quadraticBezierTo(nr, neckEnd + 14, nr, neckEnd)
           ..lineTo(nr, top)
           ..close();
         return path;
@@ -396,6 +442,9 @@ double _levelY(List<Offset> poly, double area) {
 
 /// 유리병 + 액체 + 코르크를 그리는 렌더러
 class BottleRenderer {
+  /// 병 바깥 모양 (얼음·자물쇠 덮개를 병 모양대로 자를 때)
+  static Path outerPath(BottleSkin skin) => _SkinShape.of(skin).outer;
+
   /// [topLeft] 병 상자의 왼쪽 위 (캔버스 좌표), [angle] 병 중심 기준 회전(라디안, +는 시계 방향)
   static void paint(
     Canvas canvas, {
@@ -406,6 +455,8 @@ class BottleRenderer {
     bool selected = false,
     bool completed = false,
     double corkT = 0,
+    double ripple = 0,
+    double ripplePhase = 0,
   }) {
     final shape = _SkinShape.of(skin);
     final matrix = Matrix4.identity()
@@ -447,24 +498,40 @@ class BottleRenderer {
       );
     }
     final bounds = shape.outer.getBounds();
+    // 유리 몸통: 가장자리는 두껍게 빛나고 가운데는 투명한 원통 유리
     canvas.drawPath(
       shape.outer,
       Paint()
         ..shader = LinearGradient(
           colors: [
-            Colors.white.withValues(alpha: 0.16),
-            Colors.white.withValues(alpha: 0.04),
-            Colors.white.withValues(alpha: 0.03),
-            Colors.white.withValues(alpha: 0.12),
+            const Color(0xFFE0F2FE).withValues(alpha: 0.30),
+            Colors.white.withValues(alpha: 0.07),
+            Colors.white.withValues(alpha: 0.02),
+            Colors.white.withValues(alpha: 0.05),
+            const Color(0xFFC7D2FE).withValues(alpha: 0.28),
           ],
-          stops: const [0, 0.35, 0.7, 1],
+          stops: const [0, 0.18, 0.5, 0.8, 1],
         ).createShader(bounds),
     );
+    // 안쪽 벽 그림자 (유리 두께가 보이도록)
+    canvas.save();
+    canvas.clipPath(shape.inner);
+    canvas.drawPath(
+      shape.inner,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..color = const Color(0xFF0F172A).withValues(alpha: 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+    // 뒷벽에 비친 흐린 빛
+    canvas.drawPath(shape.rimLight.shift(const Offset(-2, 0)), Paint()..color = Colors.white.withValues(alpha: 0.10));
+    canvas.restore();
     canvas.restore();
 
     // 2) 액체 (항상 수평 수면, 캔버스 좌표에서 계산)
     if (segments.isNotEmpty) {
-      _paintLiquid(canvas, shape, matrix, topLeft, angle, segments);
+      _paintLiquid(canvas, shape, matrix, topLeft, angle, segments, ripple: ripple, phase: ripplePhase);
     }
 
     // 3) 유리 앞면: 반사광, 테두리, 입구, 마개
@@ -481,8 +548,10 @@ class BottleRenderer {
     Matrix4 matrix,
     Offset topLeft,
     double angle,
-    List<WaterSegment> segments,
-  ) {
+    List<WaterSegment> segments, {
+    double ripple = 0,
+    double phase = 0,
+  }) {
     final cumulative = <double>[];
     double sum = 0;
     for (final s in segments) {
@@ -544,7 +613,30 @@ class BottleRenderer {
       }
       prevY = y;
     }
-    // 액체 전체에 좌우 입체감(가운데 밝고 양 끝 어둡게)
+    // 층 경계를 부드럽게: 아래·위 색이 3px 정도 섞이고, 경계에 얇은 빛
+    for (int k = 1; k < segments.length; k++) {
+      final y = levels[k - 1];
+      if (segments[k].color == segments[k - 1].color) continue;
+      final below = waterColor(segments[k - 1].color), above = waterColor(segments[k].color);
+      final band = Rect.fromLTRB(minX - 2, y - 3.2, maxX + 2, y + 3.2);
+      canvas.drawRect(
+        band,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [_shade(above, -0.04), Color.lerp(above, below, 0.5)!, _shade(below, 0.06)],
+          ).createShader(band),
+      );
+      canvas.drawLine(
+        Offset(minX, y - 0.4),
+        Offset(maxX, y - 0.4),
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.16)
+          ..strokeWidth = 0.9,
+      );
+    }
+    // 액체 전체 원통 음영: 양 끝은 짙게, 왼쪽 가운데는 밝게 (빛이 왼쪽 위에서)
     final liquidRect = Rect.fromLTRB(minX, levels.last, maxX, maxY);
     if (liquidRect.height > 0.5) {
       canvas.drawRect(
@@ -552,14 +644,67 @@ class BottleRenderer {
         Paint()
           ..shader = LinearGradient(
             colors: [
-              Colors.black.withValues(alpha: 0.22),
+              Colors.black.withValues(alpha: 0.34),
+              Colors.black.withValues(alpha: 0.04),
+              Colors.white.withValues(alpha: 0.12),
               Colors.transparent,
-              Colors.white.withValues(alpha: 0.06),
-              Colors.black.withValues(alpha: 0.25),
+              Colors.black.withValues(alpha: 0.10),
+              Colors.black.withValues(alpha: 0.40),
             ],
-            stops: const [0, 0.3, 0.55, 1],
+            stops: const [0, 0.16, 0.34, 0.55, 0.8, 1],
           ).createShader(liquidRect),
       );
+      if (angle == 0) {
+        final w = maxX - minX;
+        // 굴절 빛: 오른쪽 안쪽에 밝은 세로 띠 (빛이 물을 통과해 모인 자리)
+        final band = Rect.fromLTRB(minX + w * 0.66, liquidRect.top + 3, minX + w * 0.84, maxY - 4);
+        if (band.height > 4) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(band, Radius.circular(band.width / 2)),
+            Paint()
+              ..shader = LinearGradient(
+                colors: [Colors.white.withValues(alpha: 0), Colors.white.withValues(alpha: 0.16), Colors.white.withValues(alpha: 0)],
+              ).createShader(band)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
+          );
+        }
+        // 바닥에 모인 빛 (커스틱)
+        final caustic = Rect.fromCenter(center: Offset(minX + w * 0.55, maxY - 7), width: w * 0.62, height: 10);
+        canvas.drawOval(
+          caustic,
+          Paint()
+            ..shader = RadialGradient(colors: [
+              Colors.white.withValues(alpha: 0.28),
+              Colors.white.withValues(alpha: 0),
+            ]).createShader(caustic),
+        );
+        // 물속 작은 공기 방울 (병마다 위치가 다르고, 물을 받을 땐 천천히 올라감)
+        var seed = segments.length * 31 + (liquidRect.height * 7).round();
+        for (final sg in segments) {
+          seed = seed * 17 + sg.color + 3;
+        }
+        final rnd = math.Random(seed);
+        final count = 2 + rnd.nextInt(3);
+        for (int b = 0; b < count; b++) {
+          final bx = minX + w * (0.25 + 0.55 * rnd.nextDouble());
+          final r = 0.9 + 1.4 * rnd.nextDouble();
+          final span = liquidRect.height - 10;
+          if (span < 6) break;
+          final rise = ripple > 0.01 ? (phase * (18 + 10 * rnd.nextDouble())) % span : 0.0;
+          final by = maxY - 5 - ((rnd.nextDouble() * span + rise) % span);
+          final bubble = Offset(bx, by);
+          canvas.drawCircle(bubble, r, Paint()..color = Colors.white.withValues(alpha: 0.12));
+          canvas.drawCircle(
+            bubble,
+            r,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.7
+              ..color = Colors.white.withValues(alpha: 0.55),
+          );
+          canvas.drawCircle(bubble + Offset(-r * 0.35, -r * 0.35), r * 0.3, Paint()..color = Colors.white.withValues(alpha: 0.8));
+        }
+      }
     }
 
     // 맨 위 수면의 입체 타원 (메니스커스)
@@ -568,9 +713,26 @@ class BottleRenderer {
     if (chord != null) {
       final (x0, x1) = chord;
       final wdt = x1 - x0;
+      // 물을 받는 중: 수면이 출렁이고 물결이 퍼짐
+      final rip = angle == 0 ? ripple.clamp(0.0, 1.0) : 0.0;
+      if (rip > 0.01 && wdt > 6) {
+        final amp = 2.6 * rip;
+        final topColor = waterColor(segments.last.color);
+        final wave = Path()..moveTo(x0 - 2, topY + 3);
+        for (double x = x0 - 2; x <= x1 + 2; x += 2) {
+          final k = (x - x0) / wdt;
+          final h = 0.5 + 0.5 * (0.6 * math.sin(k * math.pi * 3 + phase * 9) + 0.4 * math.sin(k * math.pi * 5.2 - phase * 13));
+          wave.lineTo(x, topY - amp * h);
+        }
+        wave
+          ..lineTo(x1 + 2, topY + 3)
+          ..close();
+        canvas.drawPath(wave, Paint()..color = _shade(topColor, 0.10));
+      }
       if (wdt > 6) {
         final ovalH = math.min(9.0, wdt * 0.24);
-        final oval = Rect.fromCenter(center: Offset((x0 + x1) / 2, topY), width: wdt, height: ovalH);
+        final lift = rip > 0.01 ? 1.3 * rip * (1 + math.sin(phase * 11)) : 0.0;
+        final oval = Rect.fromCenter(center: Offset((x0 + x1) / 2, topY - lift), width: wdt, height: ovalH);
         final topColor = waterColor(segments.last.color);
         canvas.drawOval(
           oval,
@@ -591,6 +753,19 @@ class BottleRenderer {
             ..strokeWidth = 1.2
             ..color = Colors.white.withValues(alpha: 0.55),
         );
+        // 물이 떨어지는 자리에서 퍼지는 동그란 물결
+        if (rip > 0.01) {
+          for (int i = 0; i < 2; i++) {
+            final r = (phase * 1.6 + i * 0.5) % 1.0;
+            canvas.drawOval(
+              Rect.fromCenter(center: oval.center, width: wdt * (0.25 + 0.7 * r), height: ovalH * (0.25 + 0.7 * r)),
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.1
+                ..color = Colors.white.withValues(alpha: 0.45 * rip * (1 - r)),
+            );
+          }
+        }
       }
     }
     canvas.restore();
@@ -602,30 +777,57 @@ class BottleRenderer {
 
     canvas.save();
     canvas.clipPath(outer);
-    // 왼쪽 세로 반사광
-    final hl = RRect.fromRectAndRadius(
-      Rect.fromLTWH(b.left + 6, BottleGeom.rimH + 8, 6, b.height * 0.62),
-      const Radius.circular(3),
-    );
-    canvas.drawRRect(
-      hl,
+    // 왼쪽 벽을 따라 휘는 긴 반사광 (병 모양대로), 바로 옆 가는 반사광
+    canvas.drawPath(
+      shape.glossMain,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.white.withValues(alpha: 0.65), Colors.white.withValues(alpha: 0.0)],
-        ).createShader(hl.outerRect),
+          colors: [
+            Colors.white.withValues(alpha: 0.85),
+            Colors.white.withValues(alpha: 0.45),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+          stops: const [0, 0.45, 1],
+        ).createShader(b),
     );
-    // 오른쪽 가는 반사광
-    final hr = Rect.fromLTWH(b.right - 8, BottleGeom.rimH + 14, 2.2, b.height * 0.4);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(hr, const Radius.circular(1)),
-      Paint()..color = Colors.white.withValues(alpha: 0.22),
+    canvas.drawPath(shape.glossThin, Paint()..color = Colors.white.withValues(alpha: 0.32));
+    // 오른쪽 벽 가장자리 빛 (뒤에서 돌아 나오는 빛)
+    canvas.drawPath(
+      shape.rimLight,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFFBAE6FD).withValues(alpha: 0.10),
+            const Color(0xFFE0E7FF).withValues(alpha: 0.55),
+            const Color(0xFFBAE6FD).withValues(alpha: 0.15),
+          ],
+        ).createShader(b),
     );
-    // 바닥 쪽 반사
+    // 어깨 쪽 반짝 점 (반질반질한 광택)
+    final glint = Offset(b.left + b.width * 0.3, shape.fillTop + 14);
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(b.center.dx - 6, b.bottom - 14), width: 10, height: 5),
-      Paint()..color = Colors.white.withValues(alpha: 0.18),
+      Rect.fromCenter(center: glint, width: 7, height: 11),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.55)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6),
+    );
+    canvas.drawCircle(glint + const Offset(0.5, -1.5), 1.3, Paint()..color = Colors.white);
+    // 두꺼운 유리 바닥: 아래로 둥근 반사
+    final base = Rect.fromCenter(center: Offset(b.center.dx, b.bottom - 5), width: b.width * 0.62, height: 7);
+    canvas.drawArc(
+      base,
+      0.15,
+      math.pi - 0.3,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white.withValues(alpha: 0.38),
     );
     canvas.restore();
 
@@ -646,39 +848,52 @@ class BottleRenderer {
 
     _paintDecor(canvas, shape.skin);
 
-    // 유리 두께감: 안쪽 가는 선
+    // 유리 두께감: 안쪽 벽 선 (밝은 선 + 그 안쪽의 짙은 선 = 굴절된 유리 가장자리)
     canvas.drawPath(
       shape.inner,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8
-        ..color = Colors.white.withValues(alpha: 0.14),
+        ..strokeWidth = 1.1
+        ..color = Colors.white.withValues(alpha: 0.22),
     );
-    // 유리 테두리 (양옆 가장자리가 더 밝게 빛나는 유리 느낌)
+    canvas.drawPath(
+      shape.inner.shift(const Offset(0, 0.3)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.6
+        ..color = const Color(0xFF1E293B).withValues(alpha: 0.30),
+    );
+    // 유리 바깥 테두리 (양옆 가장자리가 밝게, 아래는 살짝 푸르게)
     canvas.drawPath(
       outer,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
+        ..strokeWidth = 2.2
         ..shader = selected
             ? null
             : LinearGradient(
                 colors: [
-                  Colors.white.withValues(alpha: 0.85),
-                  Colors.white.withValues(alpha: 0.38),
-                  Colors.white.withValues(alpha: 0.38),
-                  const Color(0xFFC7D2FE).withValues(alpha: 0.8),
+                  Colors.white.withValues(alpha: 0.95),
+                  Colors.white.withValues(alpha: 0.42),
+                  const Color(0xFFE0E7FF).withValues(alpha: 0.30),
+                  const Color(0xFFA5B4FC).withValues(alpha: 0.85),
                 ],
                 stops: const [0, 0.3, 0.7, 1],
               ).createShader(b)
         ..color = selected ? const Color(0xFFFFE082) : Colors.white,
     );
 
-    // 입체 입구(림)
-    final rw = shape.rimWidth;
+    // 입체 유리 입구(림): 둥글게 말린 두꺼운 유리 테
+    final rw = shape.rimWidth + 3;
     final rim = RRect.fromRectAndRadius(
-      Rect.fromLTWH((BottleGeom.width - rw) / 2, 0, rw, BottleGeom.rimH + 1),
+      Rect.fromLTWH((BottleGeom.width - rw) / 2, -0.5, rw, BottleGeom.rimH + 1.5),
       const Radius.circular(6),
+    );
+    canvas.drawRRect(
+      rim.shift(const Offset(0, 1.6)),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.28)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
     );
     canvas.drawRRect(
       rim,
@@ -687,17 +902,27 @@ class BottleRenderer {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: selected
-              ? const [Color(0xFFFFF8E1), Color(0xFFFFCA28), Color(0xFFB8860B)]
-              : const [Color(0xFFFFFFFF), Color(0xFFCBD5E1), Color(0xFF64748B)],
+              ? const [Color(0xFFFFFDE7), Color(0xFFFFD54F), Color(0xFFB8860B)]
+              : const [Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFFCBD5E1)],
+          stops: selected ? null : const [0, 0.35, 0.8, 1],
         ).createShader(rim.outerRect),
+    );
+    // 림 위쪽 하이라이트 줄
+    canvas.drawLine(
+      Offset((BottleGeom.width - rw) / 2 + 5, 1.6),
+      Offset((BottleGeom.width + rw) / 2 - 9, 1.6),
+      Paint()
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white.withValues(alpha: 0.95),
     );
     // 입구 안쪽 구멍
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH((BottleGeom.width - rw) / 2 + 4, 2.5, rw - 8, 3.5),
+        Rect.fromLTWH((BottleGeom.width - rw) / 2 + 4.5, 3, rw - 9, 3.5),
         const Radius.circular(2),
       ),
-      Paint()..color = Colors.black.withValues(alpha: 0.35),
+      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.42),
     );
   }
 
@@ -927,6 +1152,8 @@ class BottleView extends StatelessWidget {
   final bool selected;
   final bool completed;
   final double corkT;
+  final double ripple; // 물을 받는 중 수면 출렁임 0..1
+  final double ripplePhase;
 
   const BottleView({
     super.key,
@@ -935,6 +1162,8 @@ class BottleView extends StatelessWidget {
     this.selected = false,
     this.completed = false,
     this.corkT = 1,
+    this.ripple = 0,
+    this.ripplePhase = 0,
   });
 
   @override
@@ -960,6 +1189,8 @@ class _BottleViewPainter extends CustomPainter {
       selected: v.selected,
       completed: v.completed,
       corkT: v.corkT,
+      ripple: v.ripple,
+      ripplePhase: v.ripplePhase,
     );
   }
 
@@ -978,7 +1209,9 @@ class PourPainter extends CustomPainter {
   final double streamToX;
   final double streamToY;
   final int streamColor;
-  final double progress; // 붓기 진행 0..1
+  final double progress; // 붓는 시간 진행 0..1 (물줄기가 자라고 끊기는 데 씀)
+  final double flow; // 지금 흐르는 세기 0..1 (물줄기 굵기)
+  final double phase; // 초 단위 시계 (물줄기 일렁임)
 
   PourPainter({
     required this.skin,
@@ -991,6 +1224,8 @@ class PourPainter extends CustomPainter {
     required this.streamToY,
     required this.streamColor,
     required this.progress,
+    this.flow = 1,
+    this.phase = 0,
   });
 
   @override
@@ -1010,53 +1245,74 @@ class PourPainter extends CustomPainter {
 
   void _paintStream(Canvas canvas) {
     final from = streamFrom!;
-    // 처음엔 아래로 자라고, 끝날 땐 위에서부터 끊김
-    final grow = (progress / 0.15).clamp(0.0, 1.0);
-    final cut = ((progress - 0.85) / 0.15).clamp(0.0, 1.0);
+    // 처음엔 입구에서 아래로 자라고, 끝날 땐 위에서부터 가늘어지며 끊김
+    final grow = Curves.easeOutQuad.transform((progress / 0.10).clamp(0.0, 1.0));
+    final cut = Curves.easeInQuad.transform(((progress - 0.90) / 0.10).clamp(0.0, 1.0));
+    if (grow <= cut) return;
     final end = Offset(streamToX, streamToY);
-    final ctrl = Offset(from.dx + (end.dx - from.dx) * 0.15, from.dy + 6);
+    // 입구에서 살짝 앞으로 나갔다가 떨어지는 포물선
+    final ctrl = Offset(from.dx + (end.dx - from.dx) * 0.55, from.dy + 4);
     Offset at(double t) {
       final a = Offset.lerp(from, ctrl, t)!;
       final b = Offset.lerp(ctrl, end, t)!;
       return Offset.lerp(a, b, t)!;
     }
 
-    final c = waterColor(streamColor);
-    final path = Path();
-    const steps = 18;
+    // 굵기: 흐름이 셀수록 굵고, 떨어지며 조금 가늘어짐. 끊길 때는 점점 가늘게
+    final base = 2.6 + 4.4 * math.pow(flow.clamp(0.0, 1.0), 0.7);
+    final thin = 1 - 0.65 * cut;
+    const steps = 26;
+    final left = <Offset>[];
+    final right = <Offset>[];
+    final centers = <Offset>[];
     for (int k = 0; k <= steps; k++) {
       final t = cut + (grow - cut) * k / steps;
       final p = at(t);
-      if (k == 0) {
-        path.moveTo(p.dx, p.dy);
-      } else {
-        path.lineTo(p.dx, p.dy);
-      }
+      final q = at(math.min(1.0, t + 0.01));
+      var dir = q - p;
+      if (dir.distance < 1e-6) dir = const Offset(0, 1);
+      final nrm = Offset(-dir.dy, dir.dx) / dir.distance;
+      // 물줄기가 가볍게 일렁임 (아래로 갈수록 조금 더)
+      final sway = math.sin(t * 16 - phase * 18) * (0.4 + 0.9 * t);
+      final w = base * thin * (1.05 - 0.35 * t) / 2;
+      final c = p + nrm * sway * 0.5;
+      centers.add(c);
+      left.add(c + nrm * w);
+      right.add(c - nrm * w);
     }
-    if (grow <= cut) return;
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 7
-        ..color = _shade(c, -0.08),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 2
-        ..color = Colors.white.withValues(alpha: 0.35),
-    );
-    // 수면에 닿는 물보라
-    if (grow >= 1 && cut == 0) {
-      final splash = Paint()..color = _shade(c, 0.2).withValues(alpha: 0.8);
-      final wobble = math.sin(progress * 60) * 2;
-      canvas.drawCircle(end.translate(-7 + wobble, -3), 2.6, splash);
-      canvas.drawCircle(end.translate(7 - wobble, -4), 2.2, splash);
-      canvas.drawCircle(end.translate(0, -7 + wobble), 1.6, splash);
+    final path = Path()..moveTo(left.first.dx, left.first.dy);
+    for (final p in left.skip(1)) {
+      path.lineTo(p.dx, p.dy);
+    }
+    for (final p in right.reversed) {
+      path.lineTo(p.dx, p.dy);
+    }
+    path.close();
+    final c = waterColor(streamColor);
+    canvas.drawPath(path, Paint()..color = _shade(c, -0.06));
+    // 가운데 빛 반사 (흐르는 느낌이 나게 조금씩 끊어진 줄)
+    final hl = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = math.max(0.8, base * 0.28 * thin)
+      ..color = Colors.white.withValues(alpha: 0.38);
+    for (int k = 0; k < steps; k++) {
+      final on = math.sin(k * 0.9 - phase * 26) > -0.35;
+      if (!on) continue;
+      final a = centers[k];
+      final b = centers[k + 1];
+      canvas.drawLine(a.translate(-base * 0.12, 0), b.translate(-base * 0.12, 0), hl);
+    }
+    // 수면에 닿는 곳: 작은 물보라와 거품
+    if (grow >= 1 && cut < 0.5) {
+      final splash = Paint()..color = _shade(c, 0.22).withValues(alpha: 0.85);
+      final s = (0.5 + 0.5 * flow) * (1 - cut * 2);
+      for (int i = 0; i < 4; i++) {
+        final a = phase * (5 + i) + i * 1.7;
+        final dx = math.sin(a) * (4 + i * 2.2);
+        final dy = -2 - (0.5 + 0.5 * math.sin(a * 1.3)) * (3 + i);
+        canvas.drawCircle(end.translate(dx, dy), (2.4 - i * 0.4) * s, splash);
+      }
     }
   }
 

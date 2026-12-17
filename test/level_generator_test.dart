@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 bool _solvable(List<BottleModel> start) {
   final seen = <String>{};
   String key(List<BottleModel> s) {
-    final parts = s.map((b) => b.layers.join(',')).toList()..sort();
+    final parts = s.map((b) => '${b.layers.join(',')}/${b.frozen}/${b.lockColor}').toList()..sort();
     return parts.join('|');
   }
 
@@ -26,6 +26,7 @@ bool _solvable(List<BottleModel> start) {
         if (s[b].isEmpty && s[a].topColorCount == s[a].layers.length) continue;
         final next = s.map((x) => x.clone()).toList();
         next[a].pourInto(next[b]);
+        if (next[b].isCompleted) BottleModel.onBottleCompleted(next, next[b].topColor!);
         stack.add(next);
       }
     }
@@ -34,15 +35,17 @@ bool _solvable(List<BottleModel> start) {
 }
 
 void main() {
-  test('레벨 1~150 모두 모양이 올바르고 풀 수 있음', () {
+  test('레벨 1~150 모두 모양이 올바르고 풀 수 있음 (얼음·자물쇠·보스 포함)', () {
     for (int level = 1; level <= 150; level++) {
       final bottles = LevelGenerator.generateLevel(level);
-      final colors = LevelGenerator.colorCountFor(level);
+      final colors =
+          LevelGenerator.isBossLevel(level) ? LevelGenerator.bossColorsFor(level) : LevelGenerator.colorCountFor(level);
 
       expect(bottles.length, colors + 2, reason: 'level $level 병 개수');
-      // 마지막 두 병은 빈 병, 나머지는 4칸 가득
-      expect(bottles.sublist(colors).every((b) => b.isEmpty), isTrue, reason: 'level $level 빈 병');
-      expect(bottles.sublist(0, colors).every((b) => b.layers.length == 4), isTrue, reason: 'level $level 가득 찬 병');
+      // 빈 병 2개, 나머지는 4칸 가득 (자물쇠 병은 빈 병일 수도 있어서 순서는 보지 않음)
+      expect(bottles.where((b) => b.isEmpty).length, 2, reason: 'level $level 빈 병');
+      expect(bottles.where((b) => !b.isEmpty).every((b) => b.layers.length == 4), isTrue,
+          reason: 'level $level 가득 찬 병');
       // 색마다 정확히 4칸
       final counts = <int, int>{};
       for (final b in bottles) {
@@ -52,11 +55,34 @@ void main() {
       }
       expect(counts.length, colors);
       expect(counts.values.every((n) => n == 4), isTrue);
+      // 얼음·자물쇠는 그 레벨에만
+      final frozen = bottles.where((b) => b.frozen > 0).length;
+      final locked = bottles.where((b) => b.lockColor >= 0).toList();
+      expect(frozen > 0, LevelGenerator.isIceLevel(level), reason: 'level $level 얼음');
+      expect(locked.isNotEmpty, LevelGenerator.isLockLevel(level), reason: 'level $level 자물쇠');
+      // 자물쇠 색은 판에 있는 색이고, 잠긴 병 안에는 그 색이 없음
+      for (final b in locked) {
+        expect(counts.containsKey(b.lockColor), isTrue);
+        expect(b.layers.contains(b.lockColor), isFalse);
+      }
       // 이미 풀린 판이 아님
       expect(bottles.every((b) => b.isEmpty || b.isCompleted), isFalse, reason: 'level $level 이미 풀림');
       // 실제 규칙으로 풀 수 있음
       expect(_solvable(bottles), isTrue, reason: 'level $level 풀 수 없음');
     }
+  });
+
+  test('레벨 종류: 20레벨마다 보스, 얼음은 9레벨부터, 자물쇠는 19레벨부터', () {
+    expect(LevelGenerator.kindOf(20), LevelKind.boss);
+    expect(LevelGenerator.kindOf(40), LevelKind.boss);
+    expect(LevelGenerator.kindOf(5), LevelKind.special);
+    expect(LevelGenerator.kindOf(1), LevelKind.normal);
+    expect(LevelGenerator.kindOf(9), LevelKind.ice);
+    expect(LevelGenerator.kindOf(19), LevelKind.lock);
+    for (int l = 1; l < 9; l++) {
+      expect(LevelGenerator.isIceLevel(l) || LevelGenerator.isLockLevel(l), isFalse);
+    }
+    expect(LevelGenerator.isMysteryLevel(60), isFalse); // 보스가 우선
   });
 
   test('같은 레벨은 항상 같은 판', () {

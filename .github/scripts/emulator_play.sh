@@ -46,41 +46,48 @@ shot shot0_daily               # 처음 켜면 출석 보상 창이 뜸
 tap 50 62; sleep 12           # '받기' 눌러 출석 보상 받기 (창이 닫힘, 느린 에뮬레이터라 넉넉히 기다림)
 shot shot0b_claimed
 shot shot1_home
-tap 50 72; sleep 10           # PLAY (버튼 가운데, 6차에 기능 버튼 줄이 생겨 조금 아래로)
-shot shot2_game
-tap 12 52; sleep 0.7          # 레벨 1 첫 병 선택
-shot shot3_selected
-tap 88 52; sleep 0.45         # 오른쪽 끝 빈 병에 붓기
-shot shot4_moving
-sleep 0.35
-shot shot5_pouring
-sleep 3
-shot shot6_after
-tap 37 86; sleep 3            # 힌트 버튼
-shot shot6b_hint
-tap 12 52; sleep 1.3          # 힌트 표시 지우기
-for fx in 31 50 69 88 12 31 69 50 88 12; do tap $fx 52; sleep 1.3; done
-sleep 4
-shot shot7_more
-# 6차: 앱을 새로 켜서 로비에서 새 기능 화면 확인 (이전 단계 결과와 상관없이 깨끗한 로비에서 시작)
+tap 50 72; sleep 10           # PLAY
+shot shot2_game               # 7차: 처음 설치하면 1레벨 손가락 튜토리얼이 보임
+# 레벨 1을 끝까지 풀기 (병 5개, 위치 12/31/50/69/88%). 처음 두 번은 손가락이 가리키는 그대로
+pour() { tap $1 60; sleep 1.2; tap $2 60; }
+pour 12 69; sleep 1.2
+shot shot3_pouring            # 천천히 흐르는 물줄기
+sleep 5
+shot shot4_after
+pour 31 12; sleep 6
+shot shot5_tutorial_done      # 튜토리얼 마지막 안내 ('알겠어요')
+tap 87 48; sleep 3            # '알겠어요'
+for mv in "50 31" "12 50" "12 88" "69 12" "50 88" "31 50" "31 88" "31 12"; do
+  pour $mv; sleep 5
+done
+sleep 6
+shot shot6_cleared            # 레벨 1 클리어 창
+# 앱을 새로 켜서 로비에서 새 기능 화면 확인
 adb shell am force-stop $PKG; sleep 2
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 40
 tap 50 62; sleep 6            # 출석 창이 다시 떴다면 '받기' (없으면 빈 곳이라 아무 일 없음)
 shot shot8_lobby
-tap 84 16; sleep 6            # 행운 룰렛
+# 7차: 기능 버튼 줄이 5개 (월드 맵, 오늘의 도전, 미션, 보물 도감, 행운 룰렛)
+tap 88 15; sleep 6            # 행운 룰렛
 tap 50 72; sleep 8            # 무료로 돌리기 (3.5초 회전)
 shot shot9_roulette
-tap 50 80; sleep 5            # 룰렛 결과 '닫기'
+tap 50 80; sleep 6            # 룰렛 결과 '닫기' (알림 권한 묻는 창이 뜰 수 있음)
+shot shot9b_after_roulette
+adb shell input keyevent 4; sleep 3
+front missions
+tap 51 15; sleep 6            # 미션과 업적
+shot shot10_missions
+adb shell input keyevent 4; sleep 4
 front codex
-tap 61 16; sleep 6            # 보물 도감
-shot shot10_codex
+tap 69 15; sleep 6            # 보물 도감
+shot shot10b_codex
 adb shell input keyevent 4; sleep 4
 front map
-tap 15 16; sleep 8            # 월드 맵
+tap 12 15; sleep 8            # 월드 맵
 shot shot11_map
 adb shell input keyevent 4; sleep 5
 front challenge
-tap 38 16; sleep 15           # 오늘의 도전
+tap 31 15; sleep 15           # 오늘의 도전
 shot shot12_challenge
 adb shell pidof $PKG || echo "APP NOT RUNNING"
 adb logcat -d > logcat.txt

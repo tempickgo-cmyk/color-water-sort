@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'cosmetics.dart';
+import 'missions.dart';
 
 /// 진행도·코인·스킨·테마·설정을 기기에 저장하고 화면들에 알려 주는 저장소
 class GameData extends ChangeNotifier {
@@ -31,6 +32,21 @@ class GameData extends ChangeNotifier {
   static const _kAdSpinDate = 'water_sort_ad_spin_date';
   static const _kHintTokens = 'water_sort_hint_tokens';
   static const _kMapBg = 'water_sort_map_background';
+  // 7차
+  static const _kStatTotal = 'water_sort_stat_total';
+  static const _kStatToday = 'water_sort_stat_today';
+  static const _kMissionDate = 'water_sort_mission_date';
+  static const _kMissionIds = 'water_sort_mission_ids';
+  static const _kMissionClaimed = 'water_sort_mission_claimed';
+  static const _kMissionBonus = 'water_sort_mission_bonus';
+  static const _kAchClaimed = 'water_sort_ach_claimed';
+  static const _kTutorial = 'water_sort_tutorial_done';
+  static const _kNotif = 'water_sort_notif_on';
+  static const _kNotifAsked = 'water_sort_notif_asked';
+
+  /// 보스 격파 보상
+  static const int bossCoins = 500;
+  static const int bossHints = 3;
 
   /// 보물 색 가짓수 (물 색 10가지)
   static const int treasureColors = 10;
@@ -83,6 +99,26 @@ class GameData extends ChangeNotifier {
   /// 게임 중에 월드 맵 지역 배경 쓰기
   bool mapBackground = true;
 
+  /// 기록 (전체, 오늘)
+  Map<Stat, int> statTotal = {};
+  Map<Stat, int> statToday = {};
+
+  /// 오늘의 미션: 고른 날, 미션 id 3개, 보상 받은 번호, 3개 모두 끝낸 보너스
+  String missionDate = '';
+  List<String> missionIds = [];
+  Set<int> missionClaimed = {};
+  bool missionBonus = false;
+
+  /// 업적마다 보상 받은 단계 수
+  Map<String, int> achClaimed = {};
+
+  /// 1레벨 손가락 튜토리얼을 봤는지
+  bool tutorialDone = false;
+
+  /// 알림 (오늘의 도전, 룰렛) 켜기, 알림 안내를 이미 했는지
+  bool notifOn = true;
+  bool notifAsked = false;
+
   /// 테스트에서 날짜를 바꿔 볼 수 있게
   @visibleForTesting
   static DateTime Function() now = DateTime.now;
@@ -122,6 +158,20 @@ class GameData extends ChangeNotifier {
       adSpinDate = p.getString(_kAdSpinDate) ?? '';
       hintTokens = math.max(0, p.getInt(_kHintTokens) ?? 0);
       mapBackground = p.getBool(_kMapBg) ?? true;
+      statTotal = _readStats(p.getStringList(_kStatTotal));
+      statToday = _readStats(p.getStringList(_kStatToday));
+      missionDate = p.getString(_kMissionDate) ?? '';
+      missionIds = [...?p.getStringList(_kMissionIds)];
+      missionClaimed = {...?p.getStringList(_kMissionClaimed)?.map(int.tryParse).whereType<int>()};
+      missionBonus = p.getBool(_kMissionBonus) ?? false;
+      achClaimed = {
+        for (final e in p.getStringList(_kAchClaimed) ?? const <String>[])
+          if (e.contains(':')) e.split(':').first: math.max(0, int.tryParse(e.split(':').last) ?? 0)
+      };
+      // 이미 1레벨을 넘긴 사람(#6에서 덮어 설치)은 튜토리얼을 건너뜀
+      tutorialDone = (p.getBool(_kTutorial) ?? false) || (p.getInt(_kLevel) ?? 1) > 1;
+      notifOn = p.getBool(_kNotif) ?? true;
+      notifAsked = p.getBool(_kNotifAsked) ?? false;
       if (level < 1) level = 1;
       if (coins < 0) coins = 0;
     } catch (_) {
@@ -129,6 +179,22 @@ class GameData extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  static Map<Stat, int> _readStats(List<String>? list) {
+    final m = <Stat, int>{};
+    for (final e in list ?? const <String>[]) {
+      final i = e.indexOf(':');
+      if (i < 0) continue;
+      final name = e.substring(0, i);
+      final v = int.tryParse(e.substring(i + 1)) ?? 0;
+      for (final st in Stat.values) {
+        if (st.name == name && v > 0) m[st] = v;
+      }
+    }
+    return m;
+  }
+
+  static List<String> _writeStats(Map<Stat, int> m) => [for (final e in m.entries) '${e.key.name}:${e.value}'];
 
   static BottleSkin? _skinByName(String n) {
     for (final s in BottleSkin.values) {
@@ -167,14 +233,24 @@ class GameData extends ChangeNotifier {
     await p.setString(_kAdSpinDate, adSpinDate);
     await p.setInt(_kHintTokens, hintTokens);
     await p.setBool(_kMapBg, mapBackground);
+    await p.setStringList(_kStatTotal, _writeStats(statTotal));
+    await p.setStringList(_kStatToday, _writeStats(statToday));
+    await p.setString(_kMissionDate, missionDate);
+    await p.setStringList(_kMissionIds, missionIds);
+    await p.setStringList(_kMissionClaimed, missionClaimed.map((e) => '$e').toList());
+    await p.setBool(_kMissionBonus, missionBonus);
+    await p.setStringList(_kAchClaimed, [for (final e in achClaimed.entries) '${e.key}:${e.value}']);
+    await p.setBool(_kTutorial, tutorialDone);
+    await p.setBool(_kNotif, notifOn);
+    await p.setBool(_kNotifAsked, notifAsked);
   }
 
   Future<void>? _saving;
   bool _saveAgain = false;
 
   /// 저장이 겹치지 않도록 하나씩 (빠르게 여러 번 바뀌어도 마지막 값이 남음)
-  void _changed() {
-    notifyListeners();
+  void _changed({bool notify = true}) {
+    if (notify) notifyListeners();
     if (_saving != null) {
       _saveAgain = true;
       return;
@@ -388,7 +464,142 @@ class GameData extends ChangeNotifier {
     return [skin];
   }
 
-  static bool isSpecialLevel(int lvl) => lvl % 5 == 0;
+  /// 5레벨마다 스페셜 스테이지 (20레벨마다 오는 보스 스테이지는 제외)
+  static bool isSpecialLevel(int lvl) => lvl % 5 == 0 && !isBossLevel(lvl);
+
+  /// 지역마다 마지막 레벨(20, 40, 60...)은 보스 스테이지
+  static bool isBossLevel(int lvl) => lvl > 0 && lvl % 20 == 0;
+
+  // ───────────── 미션과 업적 ─────────────
+
+  /// 날짜가 바뀌었으면 오늘의 미션을 새로 고르고 오늘 기록을 비움
+  void _rollMissions() {
+    final today = _dateKey(now());
+    if (missionDate == today && missionIds.length == 3) return;
+    missionDate = today;
+    missionIds = [for (final m in MissionDef.pickFor(todayNumber, level)) m.id];
+    missionClaimed = {};
+    missionBonus = false;
+    statToday = {};
+  }
+
+  List<MissionDef> get todayMissions {
+    final before = missionDate;
+    _rollMissions();
+    // 화면을 그리는 중에 불릴 수 있어서 알리지 않고 저장만 함
+    if (before != missionDate) _changed(notify: false);
+    return [for (final id in missionIds) MissionDef.byId(id) ?? MissionDef.pool.first];
+  }
+
+  int missionProgress(int i) {
+    final m = todayMissions[i];
+    return math.min(m.goal, statToday[m.stat] ?? 0);
+  }
+
+  bool missionDone(int i) => missionProgress(i) >= todayMissions[i].goal;
+  bool missionClaimedAt(int i) => missionClaimed.contains(i);
+  bool get allMissionsDone => [0, 1, 2].every(missionDone);
+  bool get canClaimMissionBonus => allMissionsDone && !missionBonus;
+
+  /// 미션 보상 받기. 받은 코인 (못 받으면 0)
+  int claimMission(int i) {
+    if (i < 0 || i > 2 || !missionDone(i) || missionClaimedAt(i)) return 0;
+    final m = todayMissions[i];
+    missionClaimed.add(i);
+    coins += m.coins;
+    _changed();
+    return m.coins;
+  }
+
+  /// 3개 모두 끝낸 보너스
+  bool claimMissionBonus() {
+    if (!canClaimMissionBonus) return false;
+    missionBonus = true;
+    coins += MissionDef.bonusCoins;
+    hintTokens += MissionDef.bonusHints;
+    _changed();
+    return true;
+  }
+
+  /// 기록하기. 이번 기록으로 새로 끝난 오늘의 미션 이름들을 돌려줌 (알림 문구용)
+  List<String> track(Stat stat, [int n = 1]) {
+    if (n <= 0) return const [];
+    _rollMissions();
+    final missions = todayMissions;
+    final before = [for (int i = 0; i < missions.length; i++) missionDone(i)];
+    statTotal[stat] = (statTotal[stat] ?? 0) + n;
+    statToday[stat] = (statToday[stat] ?? 0) + n;
+    _changed();
+    return [
+      for (int i = 0; i < missions.length; i++)
+        if (!before[i] && missionDone(i)) missions[i].label
+    ];
+  }
+
+  int statOf(Stat s) => statTotal[s] ?? 0;
+
+  /// 업적의 지금 값
+  int achValue(Achievement a) {
+    final st = a.stat;
+    if (st != null) return statOf(st);
+    if (a.id == 'level') return level - 1; // 깬 레벨 수
+    if (a.id == 'sets') return claimedSets.length;
+    return 0;
+  }
+
+  int achReached(Achievement a) => a.tiers.where((t) => achValue(a) >= t).length;
+  int achClaimedTiers(Achievement a) => math.min(achClaimed[a.id] ?? 0, a.tiers.length);
+  bool canClaimAch(Achievement a) => achClaimedTiers(a) < achReached(a);
+
+  /// 업적 보상 받기 (다음 단계 하나). 받은 설명, 못 받으면 null
+  String? claimAchievement(Achievement a) {
+    if (!canClaimAch(a)) return null;
+    final tier = achClaimedTiers(a);
+    achClaimed[a.id] = tier + 1;
+    final c = a.coinsFor(tier);
+    final h = a.hintsFor(tier);
+    coins += c;
+    hintTokens += h;
+    _changed();
+    return h > 0 ? '$c코인 + 힌트 $h개' : '$c코인';
+  }
+
+  /// 홈 화면 배지: 받을 수 있는 미션·업적 보상 수
+  int get claimableRewards {
+    var n = 0;
+    for (int i = 0; i < 3 && i < todayMissions.length; i++) {
+      if (missionDone(i) && !missionClaimedAt(i)) n++;
+    }
+    if (canClaimMissionBonus) n++;
+    for (final a in Achievement.all) {
+      if (canClaimAch(a)) n++;
+    }
+    return n;
+  }
+
+  /// 보스 격파 보상
+  void rewardBoss() {
+    coins += bossCoins;
+    hintTokens += bossHints;
+    _changed();
+  }
+
+  void finishTutorial() {
+    if (tutorialDone) return;
+    tutorialDone = true;
+    _changed();
+  }
+
+  void setNotif(bool v) {
+    notifOn = v;
+    _changed();
+  }
+
+  void markNotifAsked() {
+    if (notifAsked) return;
+    notifAsked = true;
+    _changed();
+  }
 
   static String _dateKey(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -440,6 +651,16 @@ class GameData extends ChangeNotifier {
     adSpinDate = '';
     hintTokens = 0;
     mapBackground = true;
+    statTotal = {};
+    statToday = {};
+    missionDate = '';
+    missionIds = [];
+    missionClaimed = {};
+    missionBonus = false;
+    achClaimed = {};
+    tutorialDone = true; // 예전 테스트는 튜토리얼 없이
+    notifOn = true;
+    notifAsked = true; // 테스트 중엔 알림 안내 창을 띄우지 않음
   }
 }
 

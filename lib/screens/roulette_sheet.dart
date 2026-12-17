@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/game_data.dart';
+import '../models/missions.dart';
 import '../utils/ad_helper.dart';
 import '../utils/sound_manager.dart';
 import '../widgets/game_ui.dart';
@@ -111,6 +112,7 @@ class _RouletteDialogState extends State<_RouletteDialog> with SingleTickerProvi
   }
 
   Future<void> _run() async {
+    GameData.instance.track(Stat.spin);
     final index = RouletteSlot.pick(widget.random);
     // 바늘(위쪽)에 index 칸 가운데가 오도록: 회전 r ≡ -(index + 0.5) * sweep
     final target = -(index + 0.5) * _sweep;

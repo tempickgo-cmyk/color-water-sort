@@ -1,5 +1,9 @@
 import 'dart:math';
 import '../models/bottle_model.dart';
+import 'hint_solver.dart';
+
+/// 레벨 종류 (월드 맵 표시, 안내 문구, 보상에 씀)
+enum LevelKind { normal, special, mystery, ice, lock, boss }
 
 /// 역산(Reverse Shuffle) 방식의 스테이지 생성기.
 ///
@@ -24,11 +28,84 @@ class LevelGenerator {
   }
 
   /// 같은 레벨은 항상 같은 퍼즐이 나오도록 레벨 번호를 시드로 씁니다.
-  static List<BottleModel> generateLevel(int level) => _generate(colorCountFor(level), level * 9973 + 17, level);
+  /// 보스 레벨은 색이 더 많은 큰 판, 얼음·자물쇠 레벨은 풀 수 있는 자리에만 얼음·자물쇠를 둡니다.
+  static List<BottleModel> generateLevel(int level) {
+    switch (kindOf(level)) {
+      case LevelKind.boss:
+        return _generate(bossColorsFor(level), level * 7717 + 3, level);
+      case LevelKind.ice:
+        final board = _generate(colorCountFor(level), level * 9973 + 17, level);
+        _placeIce(board, Random(level * 131 + 5), count: level >= 30 ? 2 : 1, layers: level >= 45 ? 2 : 1);
+        return board;
+      case LevelKind.lock:
+        final board = _generate(colorCountFor(level), level * 9973 + 17, level);
+        _placeLock(board, Random(level * 137 + 11), allowEmpty: level >= 40);
+        return board;
+      default:
+        return _generate(colorCountFor(level), level * 9973 + 17, level);
+    }
+  }
+
+  /// 보스 스테이지: 지역마다 마지막 레벨 (20레벨마다)
+  static bool isBossLevel(int level) => level > 0 && level % 20 == 0;
+
+  /// 보스 판의 색 수: 그 구간보다 2색 많게 (최대 10색 = 병 12개)
+  static int bossColorsFor(int level) => min(colorCountFor(level) + 2, BottleModel.colorPalette.length);
+
+  /// 얼음 병 레벨: 9레벨부터 4레벨마다 (다른 특별 레벨과 겹치면 그쪽 우선)
+  static bool isIceLevel(int level) => kindOf(level) == LevelKind.ice;
+
+  /// 자물쇠 병 레벨: 19레벨부터 4레벨마다
+  static bool isLockLevel(int level) => kindOf(level) == LevelKind.lock;
+
+  static LevelKind kindOf(int level) {
+    if (isBossLevel(level)) return LevelKind.boss;
+    if (level % 5 == 0) return LevelKind.special;
+    if (isMysteryLevel(level)) return LevelKind.mystery;
+    if (level >= 19 && level % 4 == 3) return LevelKind.lock;
+    if (level >= 9 && level % 4 == 1) return LevelKind.ice;
+    return LevelKind.normal;
+  }
+
+  /// 얼음 병 [count]개를 둠. 얼음이 있어도 풀 수 있는지 힌트 계산기로 확인한 자리만 씀.
+  static void _placeIce(List<BottleModel> board, Random rand, {required int count, int layers = 1}) {
+    for (int n = 0; n < count; n++) {
+      final candidates = [
+        for (int i = 0; i < board.length; i++)
+          if (board[i].layers.isNotEmpty && !board[i].blocked) i
+      ]..shuffle(rand);
+      bool placed = false;
+      for (final i in candidates.take(8)) {
+        board[i].frozen = layers;
+        if (HintSolver.solvable(SolveInput.of(board), limit: 60000)) {
+          placed = true;
+          break;
+        }
+        board[i].frozen = 0;
+      }
+      if (!placed) return; // 더 둘 자리가 없으면 그대로 (풀 수 있는 판 유지)
+    }
+  }
+
+  /// 자물쇠 병 하나와 그 열쇠 색을 둠. 풀 수 있는 조합만 씀.
+  static void _placeLock(List<BottleModel> board, Random rand, {bool allowEmpty = false}) {
+    final colors = {for (final b in board) ...b.layers}.toList()..sort();
+    final pairs = <(int, int)>[
+      for (int i = 0; i < board.length; i++)
+        if (board[i].layers.isNotEmpty || allowEmpty)
+          for (final c in colors)
+            if (!board[i].layers.contains(c)) (i, c)
+    ]..shuffle(rand);
+    for (final (i, c) in pairs.take(12)) {
+      board[i].lockColor = c;
+      if (HintSolver.solvable(SolveInput.of(board), limit: 60000)) return;
+      board[i].lockColor = -1;
+    }
+  }
 
   /// 물음표 칸 레벨: 10레벨부터 3레벨마다 (5의 배수 스페셜 스테이지와 겹치면 스페셜 우선).
   /// 색을 가리기만 하므로 판 자체는 역산 생성 그대로 100% 풀 수 있음.
-  static bool isMysteryLevel(int level) => level >= 10 && level % 3 == 0 && level % 5 != 0;
+  static bool isMysteryLevel(int level) => level >= 10 && level % 3 == 0 && level % 5 != 0 && !isBossLevel(level);
 
   /// 오늘의 도전: 날짜(일 번호)마다 같은 판, 색 6개로 조금 어렵게
   static const int dailyColors = 6;

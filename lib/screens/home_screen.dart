@@ -7,8 +7,10 @@ import '../widgets/bottle_painter.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/theme_background.dart';
 import '../widgets/treasure.dart';
+import '../utils/notification_service.dart';
 import 'codex_sheet.dart';
 import 'game_screen.dart';
+import 'missions_sheet.dart';
 import 'popups.dart';
 import 'roulette_sheet.dart';
 import 'shop_sheet.dart';
@@ -52,6 +54,28 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _play() => _open(GameScreen(adsEnabled: widget.adsEnabled));
 
   Future<void> _playChallenge() => _open(GameScreen(adsEnabled: widget.adsEnabled, dailyChallenge: true));
+
+  /// 룰렛을 닫은 뒤, 아직 남은 회전이 있으면 알림을 한 번 권함
+  Future<void> _openRoulette() async {
+    await showRouletteSheet(context);
+    if (!mounted) return;
+    final data = GameData.instance;
+    if (data.freeSpinReady || data.adSpinReady) return;
+    await NotificationService.askOnce(context, reason: '내일 무료 룰렛이 다시 열리면 알려 드릴까요?');
+  }
+
+  static String _levelNote(int level) {
+    if (LevelGenerator.isBossLevel(level)) {
+      return '👑 보스 스테이지: ${regionForLevel(level).bossName} (이동 제한, 큰 보상)';
+    }
+    if (GameData.isSpecialLevel(level)) return '★ 스페셜 스테이지: 모든 병 모양 등장';
+    if (LevelGenerator.isMysteryLevel(level)) return '❓ 물음표 레벨: 아래 칸 색이 숨어 있어요';
+    final base =
+        '${regionForLevel(level).label} · ${(level - 1) % Region.levelsPerRegion + 1}/${Region.levelsPerRegion}';
+    if (LevelGenerator.isIceLevel(level)) return '$base · ❄ 얼음 병';
+    if (LevelGenerator.isLockLevel(level)) return '$base · 🔒 자물쇠 병';
+    return base;
+  }
 
   Future<void> _openMap() => _open(WorldMapScreen(adsEnabled: widget.adsEnabled));
 
@@ -150,6 +174,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       onTap: _playChallenge,
                     ),
                     RoundIconButton(
+                      key: const ValueKey('missions_button'),
+                      icon: Icons.track_changes_rounded,
+                      label: '미션',
+                      badge: data.claimableRewards > 0 ? '${data.claimableRewards}' : null,
+                      color: const Color(0xFF16A34A),
+                      onTap: () => showMissionsSheet(context),
+                    ),
+                    RoundIconButton(
                       key: const ValueKey('codex_button'),
                       icon: Icons.auto_stories_rounded,
                       label: '보물 도감',
@@ -163,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       label: '행운 룰렛',
                       badge: data.freeSpinReady ? '!' : null,
                       color: const Color(0xFFDB2777),
-                      onTap: () => showRouletteSheet(context),
+                      onTap: _openRoulette,
                     ),
                   ],
                 ),
@@ -195,14 +227,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  GameData.isSpecialLevel(data.level)
-                      ? '★ 스페셜 스테이지: 모든 병 모양 등장'
-                      : LevelGenerator.isMysteryLevel(data.level)
-                          ? '❓ 물음표 레벨: 아래 칸 색이 숨어 있어요'
-                          : '${regionForLevel(data.level).label} · ${(data.level - 1) % Region.levelsPerRegion + 1}/${Region.levelsPerRegion}',
+                  _levelNote(data.level),
                   key: const ValueKey('home_level_note'),
                   style: TextStyle(
-                      color: GameData.isSpecialLevel(data.level) ? const Color(0xFFFFD54F) : Colors.white70,
+                      color: LevelGenerator.isBossLevel(data.level)
+                          ? const Color(0xFFFF8A80)
+                          : GameData.isSpecialLevel(data.level)
+                              ? const Color(0xFFFFD54F)
+                              : Colors.white70,
                       fontSize: 14,
                       fontWeight: FontWeight.w800),
                 ),

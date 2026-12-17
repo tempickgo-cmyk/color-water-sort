@@ -5,6 +5,7 @@ import 'package:color_water_sort/screens/home_screen.dart';
 import 'package:color_water_sort/utils/hint_solver.dart';
 import 'package:color_water_sort/utils/level_generator.dart';
 import 'package:color_water_sort/utils/sound_manager.dart';
+import 'package:color_water_sort/utils/notification_service.dart';
 import 'package:color_water_sort/widgets/bottle_painter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     SoundManager.skipPlugin = true;
+    NotificationService.skipPlugin = true;
     GameData.instance.resetForTest();
     HomeScreen.autoShowDaily = false;
   });
@@ -71,7 +73,8 @@ void main() {
     expect(find.byKey(ValueKey('bottle_$from')), findsNothing);
     // 애니메이션 중 다른 병을 눌러도 무시됨 (잠금)
     await tester.tap(find.byKey(ValueKey('bottle_$to')), warnIfMissed: false);
-    await _settle(tester, frames: 15);
+    // 붓는 시간은 칸 수에 따라 0.9~1.8초, 들고 가기·돌아오기 포함 최대 약 2.7초
+    await _settle(tester, frames: 26);
 
     expect(find.byKey(const ValueKey('pour_overlay')), findsNothing);
     expect(find.byType(BottleView), findsNWidgets(level.length));
@@ -162,7 +165,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
       await tester.tap(find.byKey(ValueKey('bottle_${path[k + 1]}')));
       // 붓기 + 마개 + 날아오르기까지 조금씩 지켜봄
-      for (int f = 0; f < 30; f++) {
+      for (int f = 0; f < 45; f++) {
         await tester.pump(const Duration(milliseconds: 80));
         if (find.byKey(ValueKey('pedestal_${path[k + 1]}')).evaluate().isNotEmpty) sawFlight = true;
       }

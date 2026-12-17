@@ -1,7 +1,7 @@
 효과음 폴더 (assets/sounds/)
 
 select.mp3   병을 고를 때
-pour.mp3     물을 부을 때
+pour.mp3     물을 부을 때 (1칸 붓기, 0.9초)
 cork_pop.mp3 병 하나가 완성되어 마개가 닫힐 때
 win.mp3      스테이지 클리어
 tap.mp3      버튼 누를 때
@@ -16,14 +16,23 @@ whoosh.mp3   완성된 병이 위로 날아오를 때
 sparkle.mp3  보물로 변신할 때 반짝반짝
 treasure.mp3 보물이 진열대에 들어갈 때
 combo.mp3    연속으로 병을 완성했을 때
-pour2.mp3, pour3.mp3, select2.mp3  매번 조금씩 다른 소리가 나도록 번갈아 재생
-splash.mp3   물이 다른 병에 닿을 때
+pour2.mp3, pour3.mp3, pour4.mp3  2칸, 3칸, 4칸 붓기 (1.2초, 1.5초, 1.8초. 붓는 시간과 같은 길이)
+select2.mp3  병 고르기 (물방울 '똑', select.mp3와 번갈아)
+splash.mp3   물을 다 옮기고 수면이 '찰랑'
 
 tick.mp3         행운 룰렛 칸이 지날 때
 spin.mp3         룰렛을 돌리기 시작할 때
 jackpot.mp3      룰렛 당첨
 reveal.mp3       물음표 칸의 색이 드러날 때
 set_complete.mp3 보물 도감 세트를 완성했을 때
+
+ice.mp3          얼음 병이 녹을 때
+boss.mp3         보스 스테이지 시작
+mission.mp3      미션·업적 달성
+drip.mp3         물줄기가 끊길 때 물방울
+
+물소리(pour, drip, splash, select2)는 물속 작은 기포들이 울리는 소리를 합쳐 만들었습니다.
+(만든 스크립트: tool/make_sounds7.py, 화이트노이즈 없이)
 
 지금 들어 있는 파일은 임시로 만든 효과음입니다.
 같은 이름의 mp3 파일로 바꿔 넣고 다시 빌드하면 바로 적용됩니다.

@@ -180,7 +180,10 @@ class _WorldMapScreenState extends State<WorldMapScreen> with SingleTickerProvid
     final locked = level > current;
     final special = GameData.isSpecialLevel(level);
     final mystery = LevelGenerator.isMysteryLevel(level);
-    const size = 56.0;
+    final boss = LevelGenerator.isBossLevel(level);
+    final ice = LevelGenerator.isIceLevel(level);
+    final lock = LevelGenerator.isLockLevel(level);
+    final size = boss ? 66.0 : 56.0;
     Widget circle = Container(
       width: size,
       height: size,
@@ -192,7 +195,9 @@ class _WorldMapScreenState extends State<WorldMapScreen> with SingleTickerProvid
               ? [const Color(0xFF64748B), const Color(0xFF334155)]
               : cleared
                   ? [const Color(0xFFFFF59D), const Color(0xFFF59E0B)]
-                  : [Color.lerp(region.accent, Colors.white, 0.4)!, region.accent],
+                  : boss
+                      ? [const Color(0xFFFCA5A5), const Color(0xFFB91C1C)]
+                      : [Color.lerp(region.accent, Colors.white, 0.4)!, region.accent],
         ),
         border: Border.all(color: Colors.white.withValues(alpha: locked ? 0.3 : 0.9), width: 3),
         boxShadow: [
@@ -228,37 +233,50 @@ class _WorldMapScreenState extends State<WorldMapScreen> with SingleTickerProvid
           clipBehavior: Clip.none,
           children: [
             circle,
-            if (special || mystery)
+            if (special || mystery || boss || ice || lock)
               Positioned(
                 right: -6,
                 top: -6,
                 child: Container(
+                  key: ValueKey('map_badge_$level'),
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: special ? const Color(0xFFFFD54F) : const Color(0xFF7C3AED),
+                    color: boss
+                        ? const Color(0xFFDC2626)
+                        : special
+                            ? const Color(0xFFFFD54F)
+                            : mystery
+                                ? const Color(0xFF7C3AED)
+                                : ice
+                                    ? const Color(0xFF38BDF8)
+                                    : const Color(0xFFB45309),
                     border: Border.all(color: Colors.white, width: 1.5),
                   ),
-                  child: special
-                      ? const Icon(Icons.star_rounded, size: 14, color: Color(0xFF78350F))
-                      : const Text('?',
-                          style:
-                              TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900, height: 1.1)),
+                  child: boss
+                      ? const Icon(Icons.whatshot_rounded, size: 16, color: Colors.white)
+                      : special
+                          ? const Icon(Icons.star_rounded, size: 14, color: Color(0xFF78350F))
+                          : mystery
+                              ? const Text('?',
+                                  style: TextStyle(
+                                      color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900, height: 1.1))
+                              : Icon(ice ? Icons.ac_unit_rounded : Icons.lock_rounded, size: 13, color: Colors.white),
                 ),
               ),
             if (cleared)
-              const Positioned(
+              Positioned(
                 left: 0,
                 right: 0,
                 top: size - 4,
-                child: Icon(Icons.star_rounded, size: 18, color: Color(0xFFFFD54F)),
+                child: const Icon(Icons.star_rounded, size: 18, color: Color(0xFFFFD54F)),
               ),
             if (isCurrent)
-              const Positioned(
+              Positioned(
                 left: -20,
                 right: -20,
                 top: size + 2,
-                child: Text('지금 여기',
+                child: const Text('지금 여기',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
               ),

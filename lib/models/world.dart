@@ -16,6 +16,9 @@ enum Region {
   final Color bottom; // 배경 아래쪽
 
   static const int levelsPerRegion = 20;
+
+  /// 지역마다 마지막 레벨(20레벨마다)에 나오는 보스 이름
+  String get bossName => const ['심해 소용돌이', '고목 정령', '모래 폭풍', '얼음 여왕', '블랙홀'][index];
 }
 
 /// 레벨이 속한 지역

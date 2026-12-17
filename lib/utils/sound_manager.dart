@@ -6,7 +6,7 @@ import '../models/game_data.dart';
 /// 효과음 목록 (assets/sounds/ 안의 파일 이름)
 enum Sfx {
   select('select.mp3'), // 병 고르기
-  pour('pour.mp3'), // 물 붓기
+  pour('pour.mp3'), // 물 붓기 1칸 (0.9초, 붓는 길이에 맞춘 물소리)
   corkPop('cork_pop.mp3'), // 병 완성, 마개 '퐁'
   win('win.mp3'), // 스테이지 클리어
   tap('tap.mp3'), // 버튼
@@ -20,16 +20,22 @@ enum Sfx {
   sparkle('sparkle.mp3'), // 반짝반짝 (보물로 변신)
   treasure('treasure.mp3'), // 보물 진열대에 쏙
   combo('combo.mp3'), // 연속 완성 콤보
-  pour2('pour2.mp3'), // 물 붓기 2 (졸졸)
-  pour3('pour3.mp3'), // 물 붓기 3 (꿀렁)
-  select2('select2.mp3'), // 병 고르기 2
+  pour2('pour2.mp3'), // 물 붓기 2칸 (1.2초)
+  pour3('pour3.mp3'), // 물 붓기 3칸 (1.5초)
+  select2('select2.mp3'), // 병 고르기 2 (물방울 '똑')
   splash('splash.mp3'), // 물이 닿는 '첨벙'
   // 6차: 룰렛·물음표 칸·도감
   tick('tick.mp3'), // 룰렛 칸이 지날 때 '딱'
   spin('spin.mp3'), // 룰렛 돌리기 '휘리릭'
   jackpot('jackpot.mp3'), // 룰렛 당첨 팡파레
   reveal('reveal.mp3'), // 물음표 칸이 드러날 때
-  setComplete('set_complete.mp3'); // 도감 세트 완성
+  setComplete('set_complete.mp3'), // 도감 세트 완성
+  // 7차: 진짜 물소리, 얼음·보스·미션
+  pour4('pour4.mp3'), // 물 붓기 4칸 (1.8초)
+  drip('drip.mp3'), // 물줄기가 끊길 때 물방울 '똑'
+  ice('ice.mp3'), // 얼음 병이 녹을 때 '쨍그랑'
+  boss('boss.mp3'), // 보스 스테이지 시작 '둥 둥'
+  mission('mission.mp3'); // 미션·업적 달성 '띵동'
 
   const Sfx(this.file);
   final String file;
@@ -121,6 +127,10 @@ class SoundManager with WidgetsBindingObserver {
   static int _variant = 0;
 
   /// 같은 동작도 매번 조금씩 다른 소리가 나도록 번갈아 재생
+  /// 붓는 칸 수에 맞는 길이의 물소리
+  static Future<void> playPour(int units) =>
+      play(const [Sfx.pour, Sfx.pour2, Sfx.pour3, Sfx.pour4][(units.clamp(1, 4)) - 1]);
+
   static Future<void> playOneOf(List<Sfx> options) {
     _variant = (_variant + 1 + DateTime.now().microsecond % 2) % options.length;
     return play(options[_variant]);

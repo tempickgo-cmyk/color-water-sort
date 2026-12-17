@@ -9,6 +9,7 @@ import 'package:color_water_sort/screens/roulette_sheet.dart';
 import 'package:color_water_sort/utils/hint_solver.dart';
 import 'package:color_water_sort/utils/level_generator.dart';
 import 'package:color_water_sort/utils/sound_manager.dart';
+import 'package:color_water_sort/utils/notification_service.dart';
 import 'package:color_water_sort/widgets/bottle_painter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,13 +35,16 @@ Future<void> _pour(WidgetTester tester, int a, int b) async {
   await tester.tap(find.byKey(ValueKey('bottle_$a')));
   await tester.pump(const Duration(milliseconds: 120));
   await tester.tap(find.byKey(ValueKey('bottle_$b')));
-  for (int f = 0; f < 20; f++) {
+  // 붓기는 칸 수에 따라 0.9~1.8초: 떠 있는 병이 사라질 때까지 기다림
+  for (int f = 0; f < 40; f++) {
     await tester.pump(const Duration(milliseconds: 100));
+    if (f > 4 && find.byKey(const ValueKey('pour_overlay')).evaluate().isEmpty) break;
   }
+  await tester.pump(const Duration(milliseconds: 100));
 }
 
 Future<void> _solve(WidgetTester tester, List<BottleModel> level) async {
-  final path = HintSolver.solve([for (final b in level) List<int>.from(b.layers)]);
+  final path = HintSolver.solveInput(SolveInput.of(level));
   expect(path, isNotEmpty);
   for (int k = 0; k < path.length; k += 2) {
     await _pour(tester, path[k], path[k + 1]);
@@ -53,6 +57,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     SoundManager.skipPlugin = true;
+    NotificationService.skipPlugin = true;
     GameData.instance.resetForTest();
     GameData.now = DateTime.now;
     HomeScreen.autoShowDaily = false;
