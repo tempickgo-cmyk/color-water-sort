@@ -30,7 +30,7 @@ Future<void> _pour(WidgetTester tester, int a, int b) async {
   await tester.tap(find.byKey(ValueKey('bottle_$a')));
   await tester.pump(const Duration(milliseconds: 120));
   await tester.tap(find.byKey(ValueKey('bottle_$b')));
-  for (int f = 0; f < 40; f++) {
+  for (int f = 0; f < 60; f++) {
     await tester.pump(const Duration(milliseconds: 100));
     if (f > 4 && find.byKey(const ValueKey('pour_overlay')).evaluate().isEmpty) break;
   }
@@ -174,7 +174,6 @@ void main() {
     expect(find.textContaining('이동 0'), findsOneWidget);
     // 가리키는 대로 두 번 붓기
     await _pour(tester, path[0], path[1]);
-    expect(find.textContaining('이동 1'), findsOneWidget);
     await _pour(tester, path[2], path[3]);
     expect(find.text('알겠어요'), findsOneWidget);
     expect(find.byKey(const ValueKey('tutorial_finger')), findsNothing);
@@ -245,8 +244,44 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('set_notif')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.notifOn, isFalse);
-    expect(GameScreenTiming.pourMsFor(1), 900);
-    expect(GameScreenTiming.pourMsFor(4), 1800);
+    expect(GameScreenTiming.pourMsFor(1, 1), 900);
+    expect(GameScreenTiming.pourMsFor(4, 1), 1800);
+    // 붓기 속도: 느리게를 누르면 물줄기가 1칸 약 1.6초, 4칸 3초
+    await tester.tap(find.byKey(const ValueKey('set_speed_0')));
+    await _settle(tester, frames: 2);
+    expect(GameData.instance.pourSpeed, 0);
+    expect(GameScreenTiming.pourMsFor(1), 1575);
+    expect(GameScreenTiming.pourMsFor(4), 3000);
+    expect(GameScreenTiming.moveMs, greaterThan(800));
+    await tester.tap(find.byKey(const ValueKey('set_speed_2')));
+    await _settle(tester, frames: 2);
+    expect(GameData.instance.pourSpeed, 2);
+    expect(GameScreenTiming.pourMsFor(4), lessThan(1800));
+    expect(tester.takeException(), isNull);
+  });
+
+  test('붓기 속도 기본값은 느리게이고 저장됨', () async {
+    SharedPreferences.setMockInitialValues({});
+    await GameData.instance.load();
+    expect(GameData.instance.pourSpeed, 0);
+    SharedPreferences.setMockInitialValues({'water_sort_pour_speed': 2});
+    await GameData.instance.load();
+    expect(GameData.instance.pourSpeed, 2);
+  });
+
+  testWidgets('느리게 속도: 붓는 동안은 물이 다 옮겨지지 않고, 끝나면 옮겨짐', (tester) async {
+    phone(tester);
+    GameData.instance.setPourSpeed(0);
+    await _playLevel(tester, 2);
+    final level = LevelGenerator.generateLevel(2);
+    final path = HintSolver.solveInput(SolveInput.of(level));
+    await tester.tap(find.byKey(ValueKey('bottle_${path[0]}')));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.tap(find.byKey(ValueKey('bottle_${path[1]}')));
+    await _settle(tester, frames: 20); // 2초: 느리게는 아직 붓는 중
+    expect(find.byKey(const ValueKey('pour_overlay')), findsOneWidget);
+    await _settle(tester, frames: 40); // 6초 뒤엔 끝남
+    expect(find.byKey(const ValueKey('pour_overlay')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

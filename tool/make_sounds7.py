@@ -129,4 +129,12 @@ for st, fr in [(0, 1318.5), (0.12, 1760.0)]:
     s0 = int(SR*st); m = n - s0; t2 = np.arange(m)/SR
     x[s0:] += (np.sin(2*np.pi*fr*t2) + 0.25*np.sin(2*np.pi*2*fr*t2))*np.minimum(1, t2/0.002)*np.exp(-t2/0.2)
 save('mission', x, 0.75)
+
+# 7차 추가: 붓기 속도 설정(느리게·빠르게)에 맞춘 물소리. 길이는 GameScreenTiming 과 같음
+slow = {'pour_slow1': 1.575, 'pour_slow2': 2.05, 'pour_slow3': 2.525, 'pour_slow4': 3.0}
+for i, (name, d) in enumerate(slow.items()):
+    save(name, pour(d, 800 + i), 0.8)
+fast = {'pour_fast1': 0.6, 'pour_fast2': 0.8, 'pour_fast3': 1.0, 'pour_fast4': 1.2}
+for i, (name, d) in enumerate(fast.items()):
+    save(name, pour(d, 900 + i), 0.8)
 print('ok')

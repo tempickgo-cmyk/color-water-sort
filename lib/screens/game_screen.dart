@@ -87,20 +87,29 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-/// 붓기 시간 (7차: 더 천천히, 붓는 칸 수만큼 길게)
+/// 붓기 시간. 설정의 붓기 속도(0 느리게·1 보통·2 빠르게)를 따름. 기본은 느리게.
+/// 느리게: 1칸 약 3.1초, 4칸 약 4.6초 (물줄기 1.6초~3초) / 보통: 7차 처음 값 / 빠르게: 더 짧게
 class GameScreenTiming {
-  static const int moveMs = 480; // 들어 올려 옮기기
-  static const int pourBaseMs = 600; // 물줄기 기본 시간
-  static const int pourPerUnitMs = 300; // 한 칸마다 더하는 시간 (1칸 0.9초 ~ 4칸 1.8초)
-  static const int backMs = 460; // 제자리로 돌아오기
+  static const speedNames = ['느리게', '보통', '빠르게'];
+  static const _move = [820, 480, 340]; // 들어 올려 옮기고 기울이기
+  static const _pourBase = [1100, 600, 400]; // 물줄기 기본 시간
+  static const _pourPerUnit = [475, 300, 200]; // 한 칸마다 더하는 시간
+  static const _back = [760, 460, 320]; // 제자리로 돌아오기
+
+  static int get speed => GameData.instance.pourSpeed.clamp(0, 2);
+  static int get moveMs => _move[speed];
+  static int get backMs => _back[speed];
 
   /// 붓는 칸 수에 따른 물줄기 시간 (소리 파일 길이와 같음)
-  static int pourMsFor(int units) => pourBaseMs + pourPerUnitMs * units.clamp(1, 4);
+  static int pourMsFor(int units, [int? speedIndex]) {
+    final sp = speedIndex ?? speed;
+    return _pourBase[sp] + _pourPerUnit[sp] * units.clamp(1, 4);
+  }
 }
 
 class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
-  static const int _moveMs = GameScreenTiming.moveMs;
-  static const int _backMs = GameScreenTiming.backMs;
+  static int get _moveMs => GameScreenTiming.moveMs;
+  static int get _backMs => GameScreenTiming.backMs;
   static int pourMsFor(int units) => GameScreenTiming.pourMsFor(units);
 
   // 애니메이션 구간 (0~1), 붓기마다 칸 수에 맞춰 다시 계산
@@ -543,7 +552,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   void _onPourTick() {
     if (_pour != null && !_pourSoundPlayed && _pourCtrl.value >= _moveEnd) {
       _pourSoundPlayed = true;
-      SoundManager.playPour(_pour!.amount);
+      SoundManager.playPour(_pour!.amount, GameScreenTiming.speed);
       SoundManager.haptic(HapticKind.light);
     }
     // 물줄기가 끊길 때 물방울 '똑'
@@ -665,8 +674,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             count: 22, speed: 160, seed: _moves * 17 + i));
         _texts.add(_FloatText(melted ? '녹았어요!' : '열렸어요!', c.translate(0, -60), now + const Duration(milliseconds: 250),
             melted ? const Color(0xFFBAE6FD) : const Color(0xFFFFD54F), 20));
-        Future<void>.delayed(
-            const Duration(milliseconds: 260), () => SoundManager.play(melted ? Sfx.ice : Sfx.unlock));
+        Future<void>.delayed(const Duration(milliseconds: 260), () => SoundManager.play(melted ? Sfx.ice : Sfx.unlock));
         missionsDone.addAll(_data.track(melted ? Stat.ice : Stat.lock));
       }
       missionsDone.addAll(_data.track(Stat.bottles));
@@ -1116,7 +1124,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                       _boss
                           ? '$_moveLimit번 안에 모두 채우면 보스 보상 ${GameData.bossCoins}코인과 힌트 ${GameData.bossHints}개!'
                           : '$_moveLimit번 안에 모두 채우면 ${GameData.challengeReward}코인!',
-                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70, fontSize: 14)),
                   const SizedBox(height: 18),
                   Button3D(
                     key: const ValueKey('daily_retry'),
@@ -1339,9 +1348,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                         ? '🔒 자물쇠 병 레벨 · 이동 $_moves'
                                         : '${region.label} · 이동 $_moves',
                 style: TextStyle(
-                    color: (special || boss) ? accent : Colors.white70,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700)),
+                    color: (special || boss) ? accent : Colors.white70, fontSize: 13, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -1577,7 +1584,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                 key: ValueKey('tutorial_finger'),
                 size: 54,
                 color: Colors.white,
-                shadows: [Shadow(color: Color(0xCC000000), blurRadius: 10), Shadow(color: Color(0x996366F1), blurRadius: 20)]),
+                shadows: [
+                  Shadow(color: Color(0xCC000000), blurRadius: 10),
+                  Shadow(color: Color(0x996366F1), blurRadius: 20)
+                ]),
           ),
         ),
       ));

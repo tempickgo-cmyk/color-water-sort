@@ -43,6 +43,7 @@ class GameData extends ChangeNotifier {
   static const _kTutorial = 'water_sort_tutorial_done';
   static const _kNotif = 'water_sort_notif_on';
   static const _kNotifAsked = 'water_sort_notif_asked';
+  static const _kPourSpeed = 'water_sort_pour_speed';
 
   /// 보스 격파 보상
   static const int bossCoins = 500;
@@ -119,6 +120,9 @@ class GameData extends ChangeNotifier {
   bool notifOn = true;
   bool notifAsked = false;
 
+  /// 붓기 속도: 0 느리게(기본), 1 보통, 2 빠르게
+  int pourSpeed = 0;
+
   /// 테스트에서 날짜를 바꿔 볼 수 있게
   @visibleForTesting
   static DateTime Function() now = DateTime.now;
@@ -171,6 +175,7 @@ class GameData extends ChangeNotifier {
       // 이미 1레벨을 넘긴 사람(#6에서 덮어 설치)은 튜토리얼을 건너뜀
       tutorialDone = (p.getBool(_kTutorial) ?? false) || (p.getInt(_kLevel) ?? 1) > 1;
       notifOn = p.getBool(_kNotif) ?? true;
+      pourSpeed = (p.getInt(_kPourSpeed) ?? 0).clamp(0, 2);
       notifAsked = p.getBool(_kNotifAsked) ?? false;
       if (level < 1) level = 1;
       if (coins < 0) coins = 0;
@@ -242,6 +247,7 @@ class GameData extends ChangeNotifier {
     await p.setStringList(_kAchClaimed, [for (final e in achClaimed.entries) '${e.key}:${e.value}']);
     await p.setBool(_kTutorial, tutorialDone);
     await p.setBool(_kNotif, notifOn);
+    await p.setInt(_kPourSpeed, pourSpeed);
     await p.setBool(_kNotifAsked, notifAsked);
   }
 
@@ -595,6 +601,11 @@ class GameData extends ChangeNotifier {
     _changed();
   }
 
+  void setPourSpeed(int v) {
+    pourSpeed = v.clamp(0, 2);
+    _changed();
+  }
+
   void markNotifAsked() {
     if (notifAsked) return;
     notifAsked = true;
@@ -661,6 +672,7 @@ class GameData extends ChangeNotifier {
     tutorialDone = true; // 예전 테스트는 튜토리얼 없이
     notifOn = true;
     notifAsked = true; // 테스트 중엔 알림 안내 창을 띄우지 않음
+    pourSpeed = 1; // 예전 테스트는 '보통' 속도 기준 (앱 기본값은 '느리게')
   }
 }
 

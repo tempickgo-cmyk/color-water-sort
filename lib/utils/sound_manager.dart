@@ -35,7 +35,16 @@ enum Sfx {
   drip('drip.mp3'), // 물줄기가 끊길 때 물방울 '똑'
   ice('ice.mp3'), // 얼음 병이 녹을 때 '쨍그랑'
   boss('boss.mp3'), // 보스 스테이지 시작 '둥 둥'
-  mission('mission.mp3'); // 미션·업적 달성 '띵동'
+  mission('mission.mp3'), // 미션·업적 달성 '띵동'
+  // 붓기 속도 설정에 맞춘 물소리 (느리게 1.6~3초, 빠르게 0.6~1.2초)
+  pourSlow1('pour_slow1.mp3'),
+  pourSlow2('pour_slow2.mp3'),
+  pourSlow3('pour_slow3.mp3'),
+  pourSlow4('pour_slow4.mp3'),
+  pourFast1('pour_fast1.mp3'),
+  pourFast2('pour_fast2.mp3'),
+  pourFast3('pour_fast3.mp3'),
+  pourFast4('pour_fast4.mp3');
 
   const Sfx(this.file);
   final String file;
@@ -128,8 +137,15 @@ class SoundManager with WidgetsBindingObserver {
 
   /// 같은 동작도 매번 조금씩 다른 소리가 나도록 번갈아 재생
   /// 붓는 칸 수에 맞는 길이의 물소리
-  static Future<void> playPour(int units) =>
-      play(const [Sfx.pour, Sfx.pour2, Sfx.pour3, Sfx.pour4][(units.clamp(1, 4)) - 1]);
+  /// 붓는 칸 수와 붓기 속도(0 느리게·1 보통·2 빠르게)에 맞는 길이의 물소리
+  static Future<void> playPour(int units, [int speed = 1]) {
+    const sets = [
+      [Sfx.pourSlow1, Sfx.pourSlow2, Sfx.pourSlow3, Sfx.pourSlow4],
+      [Sfx.pour, Sfx.pour2, Sfx.pour3, Sfx.pour4],
+      [Sfx.pourFast1, Sfx.pourFast2, Sfx.pourFast3, Sfx.pourFast4],
+    ];
+    return play(sets[speed.clamp(0, 2)][units.clamp(1, 4) - 1]);
+  }
 
   static Future<void> playOneOf(List<Sfx> options) {
     _variant = (_variant + 1 + DateTime.now().microsecond % 2) % options.length;

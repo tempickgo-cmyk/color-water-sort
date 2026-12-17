@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/game_data.dart';
 import '../utils/ad_helper.dart';
 import '../utils/notification_service.dart';
+import 'game_screen.dart' show GameScreenTiming;
 import '../utils/sound_manager.dart';
 import '../widgets/game_ui.dart';
 
@@ -58,6 +59,7 @@ class _SettingsDialog extends StatelessWidget {
                       NotificationService.reschedule();
                     }
                   }, 'set_notif'),
+                  _speedRow(data),
                   const SizedBox(height: 6),
                   Text(
                     '5레벨마다 스페셜 스테이지, 20레벨마다 보스 스테이지가 나와요.',
@@ -78,6 +80,49 @@ class _SettingsDialog extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// 붓기 속도: 느리게(기본)·보통·빠르게
+  Widget _speedRow(GameData data) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          const Icon(Icons.water_drop_rounded, color: Colors.white70, size: 22),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text('붓기 속도', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+          for (int i = 0; i < 3; i++)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: GestureDetector(
+                key: ValueKey('set_speed_$i'),
+                onTap: () {
+                  SoundManager.play(Sfx.tap);
+                  data.setPourSpeed(i);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: data.pourSpeed == i ? const Color(0xFF22C55E) : Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    GameScreenTiming.speedNames[i],
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: data.pourSpeed == i ? 1 : 0.75),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
