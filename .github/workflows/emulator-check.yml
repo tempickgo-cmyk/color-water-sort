@@ -32,13 +32,13 @@ jobs:
       - name: Install and launch on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 33
           target: google_apis
           arch: x86_64
           disable-animations: false
           profile: pixel_6
-          # 2026-12: the runner's emulator 37.3 crashed with host GPU (swiftshader_indirect) on Flutter screens; render inside the guest instead
-          emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim
+          # 2026-12-17: the API 34 image started crashing the emulator a minute after launch (also with the #6 APK that passed earlier)
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash .github/scripts/emulator_play.sh
 
       - name: Attach screenshots to the release
