@@ -23,7 +23,13 @@ enum Sfx {
   pour2('pour2.mp3'), // 물 붓기 2 (졸졸)
   pour3('pour3.mp3'), // 물 붓기 3 (꿀렁)
   select2('select2.mp3'), // 병 고르기 2
-  splash('splash.mp3'); // 물이 닿는 '첨벙'
+  splash('splash.mp3'), // 물이 닿는 '첨벙'
+  // 6차: 룰렛·물음표 칸·도감
+  tick('tick.mp3'), // 룰렛 칸이 지날 때 '딱'
+  spin('spin.mp3'), // 룰렛 돌리기 '휘리릭'
+  jackpot('jackpot.mp3'), // 룰렛 당첨 팡파레
+  reveal('reveal.mp3'), // 물음표 칸이 드러날 때
+  setComplete('set_complete.mp3'); // 도감 세트 완성
 
   const Sfx(this.file);
   final String file;

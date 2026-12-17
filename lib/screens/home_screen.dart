@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import '../models/cosmetics.dart';
 import '../models/game_data.dart';
+import '../models/world.dart';
+import '../utils/level_generator.dart';
 import '../widgets/bottle_painter.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/theme_background.dart';
 import '../widgets/treasure.dart';
+import 'codex_sheet.dart';
 import 'game_screen.dart';
 import 'popups.dart';
+import 'roulette_sheet.dart';
 import 'shop_sheet.dart';
+import 'world_map_screen.dart';
 
 /// 메인 로비: 타이틀 로고, 현재 레벨, PLAY, 상점, 배경 테마
 class HomeScreen extends StatefulWidget {
@@ -44,10 +49,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     super.dispose();
   }
 
-  Future<void> _play() async {
+  Future<void> _play() => _open(GameScreen(adsEnabled: widget.adsEnabled));
+
+  Future<void> _playChallenge() => _open(GameScreen(adsEnabled: widget.adsEnabled, dailyChallenge: true));
+
+  Future<void> _openMap() => _open(WorldMapScreen(adsEnabled: widget.adsEnabled));
+
+  Future<void> _open(Widget page) async {
     await Navigator.of(context).push(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 380),
-      pageBuilder: (_, __, ___) => GameScreen(adsEnabled: widget.adsEnabled),
+      pageBuilder: (_, __, ___) => page,
       transitionsBuilder: (_, anim, __, child) => FadeTransition(
         opacity: anim,
         child: ScaleTransition(
@@ -118,6 +129,44 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     ],
                   ),
                 ),
+                const SizedBox(height: 14),
+                // 다시 찾게 만드는 기능들
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    RoundIconButton(
+                      key: const ValueKey('map_button'),
+                      icon: Icons.map_rounded,
+                      label: '월드 맵',
+                      color: const Color(0xFF0EA5E9),
+                      onTap: _openMap,
+                    ),
+                    RoundIconButton(
+                      key: const ValueKey('challenge_button'),
+                      icon: Icons.emoji_events_rounded,
+                      label: '오늘의 도전',
+                      badge: data.challengeDoneToday ? null : '!',
+                      color: const Color(0xFFEA580C),
+                      onTap: _playChallenge,
+                    ),
+                    RoundIconButton(
+                      key: const ValueKey('codex_button'),
+                      icon: Icons.auto_stories_rounded,
+                      label: '보물 도감',
+                      badge: TreasureSet.all.any(data.canClaimSet) ? '!' : null,
+                      color: const Color(0xFF7C3AED),
+                      onTap: () => showCodexSheet(context),
+                    ),
+                    RoundIconButton(
+                      key: const ValueKey('roulette_button'),
+                      icon: Icons.casino_rounded,
+                      label: '행운 룰렛',
+                      badge: data.freeSpinReady ? '!' : null,
+                      color: const Color(0xFFDB2777),
+                      onTap: () => showRouletteSheet(context),
+                    ),
+                  ],
+                ),
                 const Spacer(flex: 2),
                 // 타이틀 로고
                 AnimatedBuilder(
@@ -144,11 +193,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 2),
                   ),
                 ),
-                if (GameData.isSpecialLevel(data.level)) ...[
-                  const SizedBox(height: 8),
-                  const Text('★ 스페셜 스테이지: 모든 병 모양 등장',
-                      style: TextStyle(color: Color(0xFFFFD54F), fontSize: 14, fontWeight: FontWeight.w800)),
-                ],
+                const SizedBox(height: 8),
+                Text(
+                  GameData.isSpecialLevel(data.level)
+                      ? '★ 스페셜 스테이지: 모든 병 모양 등장'
+                      : LevelGenerator.isMysteryLevel(data.level)
+                          ? '❓ 물음표 레벨: 아래 칸 색이 숨어 있어요'
+                          : '${regionForLevel(data.level).label} · ${(data.level - 1) % Region.levelsPerRegion + 1}/${Region.levelsPerRegion}',
+                  key: const ValueKey('home_level_note'),
+                  style: TextStyle(
+                      color: GameData.isSpecialLevel(data.level) ? const Color(0xFFFFD54F) : Colors.white70,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800),
+                ),
                 const SizedBox(height: 22),
                 // PLAY 버튼
                 ScaleTransition(

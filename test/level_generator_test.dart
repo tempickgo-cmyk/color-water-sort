@@ -64,4 +64,59 @@ void main() {
     final b = LevelGenerator.generateLevel(37).map((b) => b.layers.join()).join('|');
     expect(a, b);
   });
+
+  test('물 색 10가지가 모두 나오고 색 번호는 0~9 안', () {
+    final seen = <int>{};
+    for (int level = 1; level <= 150; level++) {
+      for (final b in LevelGenerator.generateLevel(level)) {
+        for (final c in b.layers) {
+          expect(c, inInclusiveRange(0, BottleModel.colorPalette.length - 1));
+          seen.add(c);
+        }
+      }
+    }
+    expect(seen.length, BottleModel.colorPalette.length);
+  });
+
+  test('오늘의 도전 판: 색 6개, 날마다 다르고 풀 수 있음', () {
+    final boards = <String>{};
+    for (int day = 0; day < 40; day++) {
+      final bottles = LevelGenerator.generateDaily(day);
+      expect(bottles.length, LevelGenerator.dailyColors + 2);
+      final counts = <int, int>{};
+      for (final b in bottles) {
+        for (final c in b.layers) {
+          counts[c] = (counts[c] ?? 0) + 1;
+        }
+      }
+      expect(counts.length, LevelGenerator.dailyColors);
+      expect(counts.values.every((n) => n == 4), isTrue);
+      expect(_solvable(bottles), isTrue, reason: 'day $day');
+      boards.add(bottles.map((b) => b.layers.join()).join('|'));
+    }
+    expect(boards.length, 40);
+  });
+
+  test('물음표 레벨: 10레벨부터 3의 배수, 스페셜(5의 배수)과 겹치지 않음', () {
+    expect(LevelGenerator.isMysteryLevel(9), isFalse);
+    expect(LevelGenerator.isMysteryLevel(12), isTrue);
+    expect(LevelGenerator.isMysteryLevel(15), isFalse);
+    expect(LevelGenerator.isMysteryLevel(18), isTrue);
+  });
+
+  test('물음표 칸: 위 칸을 옮기면 바로 아래 칸이 드러남, 완성되면 모두 드러남', () {
+    final a = BottleModel(layers: [1, 2, 3, 4], hidden: 3);
+    final e = BottleModel(layers: []);
+    expect(a.isHidden(2), isTrue);
+    expect(a.isHidden(3), isFalse);
+    a.pourInto(e);
+    expect(a.hidden, 2);
+    expect(a.isHidden(2), isFalse);
+    expect(a.clone().hidden, 2);
+    final b = BottleModel(layers: [5, 5, 5], hidden: 2);
+    final c = BottleModel(layers: [5]);
+    c.pourInto(b);
+    expect(b.isCompleted, isTrue);
+    expect(b.hidden, 0);
+  });
 }

@@ -24,10 +24,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // 테스트 빌드용 고정 서명 키. 빌드할 때마다 서명이 바뀌면 새 APK 를
+    // 기존 앱 위에 설치할 수 없어서(지우고 다시 깔아야 해서) 저장소에 함께 둠.
+    // 스토어 출시 땐 본인 upload-keystore 로 교체하고 이 파일은 공개하지 마세요.
+    signingConfigs {
+        create("test") {
+            storeFile = file("test-signing.keystore")
+            storePassword = "android"
+            keyAlias = "testkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("test")
+        }
         release {
-            // 테스트 빌드: 디버그 키로 서명 (스토어 출시 땐 upload-keystore 서명으로 교체)
-            signingConfig = signingConfigs.getByName("debug")
+            // 테스트 빌드: 고정 테스트 키로 서명 (스토어 출시 땐 upload-keystore 서명으로 교체)
+            signingConfig = signingConfigs.getByName("test")
             // 코드 축소(R8) 때 광고 라이브러리가 쓰는 클래스가 지워져 앱이 꺼지지 않도록 규칙 적용
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

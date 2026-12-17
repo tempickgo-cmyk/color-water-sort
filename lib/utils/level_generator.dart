@@ -24,9 +24,19 @@ class LevelGenerator {
   }
 
   /// 같은 레벨은 항상 같은 퍼즐이 나오도록 레벨 번호를 시드로 씁니다.
-  static List<BottleModel> generateLevel(int level) {
-    final colorCount = colorCountFor(level);
-    final rand = Random(level * 9973 + 17);
+  static List<BottleModel> generateLevel(int level) => _generate(colorCountFor(level), level * 9973 + 17, level);
+
+  /// 물음표 칸 레벨: 10레벨부터 3레벨마다 (5의 배수 스페셜 스테이지와 겹치면 스페셜 우선).
+  /// 색을 가리기만 하므로 판 자체는 역산 생성 그대로 100% 풀 수 있음.
+  static bool isMysteryLevel(int level) => level >= 10 && level % 3 == 0 && level % 5 != 0;
+
+  /// 오늘의 도전: 날짜(일 번호)마다 같은 판, 색 6개로 조금 어렵게
+  static const int dailyColors = 6;
+  static List<BottleModel> generateDaily(int dayNumber) =>
+      _generate(dailyColors, dayNumber * 7919 + 101, 100000 + dayNumber);
+
+  static List<BottleModel> _generate(int colorCount, int seed, int paletteSeed) {
+    final rand = Random(seed);
 
     List<List<int>>? best;
     int bestScore = -1;
@@ -51,7 +61,11 @@ class LevelGenerator {
     // 색이 든 병을 앞쪽에, 빈 병을 뒤쪽에 배치 (순서만 바꾸므로 풀이 가능 여부는 그대로)
     final filled = best.where((b) => b.isNotEmpty).toList();
     final empties = best.where((b) => b.isEmpty).toList();
-    return [...filled, ...empties].map((l) => BottleModel(layers: l)).toList();
+    // 판마다 10가지 물 색 중에서 골라 칠함 (같은 레벨은 항상 같은 색).
+    // 색 번호만 바꾸므로 풀이 가능 여부는 그대로이고, 모든 색의 보물을 모을 수 있음
+    final palette = List<int>.generate(BottleModel.colorPalette.length, (i) => i)
+      ..shuffle(Random(paletteSeed * 31 + 7));
+    return [...filled, ...empties].map((l) => BottleModel(layers: [for (final c in l) palette[c]])).toList();
   }
 
   /// 정답 상태에서 역방향 이동을 [steps]번 하면서 가장 잘 섞인 깔끔한 상태를 찾습니다.

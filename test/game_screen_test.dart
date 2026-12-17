@@ -75,12 +75,12 @@ void main() {
 
     expect(find.byKey(const ValueKey('pour_overlay')), findsNothing);
     expect(find.byType(BottleView), findsNWidgets(level.length));
-    expect(find.text('이동 1'), findsOneWidget);
+    expect(find.textContaining('이동 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const ValueKey('undo_button')));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('이동 0'), findsOneWidget);
+    expect(find.textContaining('이동 0'), findsOneWidget);
     expect(find.text('4'), findsOneWidget); // 되돌리기 남은 횟수 배지 5 → 4
 
     // 광고 끈 상태에서 빈 병 +1 은 바로 지급

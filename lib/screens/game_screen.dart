@@ -7,12 +7,14 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../models/bottle_model.dart';
 import '../models/cosmetics.dart';
 import '../models/game_data.dart';
+import '../models/world.dart';
 import '../utils/ad_helper.dart';
 import '../utils/hint_solver.dart';
 import '../utils/level_generator.dart';
 import '../utils/sound_manager.dart';
 import '../widgets/bottle_painter.dart';
 import '../widgets/game_ui.dart';
+import '../widgets/region_background.dart';
 import '../widgets/theme_background.dart';
 import '../widgets/treasure.dart';
 import 'popups.dart';
@@ -69,7 +71,13 @@ class _Flight {
 
 class GameScreen extends StatefulWidget {
   final bool adsEnabled;
-  const GameScreen({super.key, this.adsEnabled = true});
+
+  /// 월드 맵에서 고른 레벨 (없으면 진행 중인 레벨)
+  final int? startLevel;
+
+  /// 오늘의 도전 모드
+  final bool dailyChallenge;
+  const GameScreen({super.key, this.adsEnabled = true, this.startLevel, this.dailyChallenge = false});
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -108,6 +116,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   bool _won = false;
   bool _thinking = false; // 힌트 계산 중
   int _levelRequest = 0;
+
+  // 오늘의 도전: 이동 제한
+  bool get _daily => widget.dailyChallenge;
+  int _moveLimit = 0;
+  int get _movesLeft => math.max(0, _moveLimit - _moves);
+
+  // 물음표 칸 레벨
+  bool _mystery = false;
 
   // 힌트 표시 (출발 → 도착)
   (int, int)? _hint;
@@ -183,7 +199,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       AdHelper.loadInterstitial();
       AdHelper.loadRewarded();
     }
-    _startLevel(_data.level);
+    if (_daily) {
+      _startDaily();
+    } else {
+      _startLevel(widget.startLevel ?? _data.level);
+    }
   }
 
   @override
@@ -193,6 +213,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _fxTicker.dispose();
     _fxClock.dispose();
     _banner?.dispose();
+    _toastTimer?.cancel();
     super.dispose();
   }
 
@@ -215,15 +236,65 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       generated = LevelGenerator.generateLevel(level);
     }
     if (!mounted || request != _levelRequest) return;
+    final mystery = LevelGenerator.isMysteryLevel(level);
+    if (mystery) {
+      // 맨 위 한 칸만 보이고 아래 칸은 물음표
+      for (final b in generated) {
+        b.hidden = b.isEmpty ? 0 : b.layers.length - 1;
+      }
+    }
     setState(() {
+      _mystery = mystery;
       _initial = [for (final b in generated) b.clone()];
       _resetBoard();
       _loading = false;
     });
     if (GameData.isSpecialLevel(level)) {
       _toast('★ 스페셜 스테이지! 모든 병 모양이 나와요');
+    } else if (mystery) {
+      _toast('❓ 물음표 레벨! 위 칸을 옮기면 아래 색이 드러나요');
     }
   }
+
+  /// 오늘의 도전: 날짜마다 같은 판, 정답까지의 이동 수에 여유를 조금 더한 이동 제한
+  Future<void> _startDaily() async {
+    final request = ++_levelRequest;
+    final day = _data.todayNumber;
+    setState(() {
+      _level = day;
+      _loading = true;
+      _won = false;
+      _selected = null;
+      _hint = null;
+    });
+    List<BottleModel> generated;
+    try {
+      generated = await compute(LevelGenerator.generateDaily, day);
+    } catch (_) {
+      generated = LevelGenerator.generateDaily(day);
+    }
+    final state = [for (final b in generated) List<int>.from(b.layers)];
+    List<int> path;
+    try {
+      path = await compute(HintSolver.solve, state);
+    } catch (_) {
+      path = HintSolver.solve(state);
+    }
+    if (!mounted || request != _levelRequest) return;
+    final solution = path.length ~/ 2;
+    setState(() {
+      _mystery = false;
+      // 풀이를 못 찾으면(아주 드묾) 넉넉하게 60번
+      _moveLimit = solution > 0 ? solution + dailyMoveSlack : 60;
+      _initial = [for (final b in generated) b.clone()];
+      _resetBoard();
+      _loading = false;
+    });
+    _toast('오늘의 도전! $_moveLimit번 안에 모두 채워 보세요');
+  }
+
+  /// 오늘의 도전 이동 제한 여유분
+  static const int dailyMoveSlack = 5;
 
   void _resetBoard() {
     _bottles = [for (final b in _initial) b.clone()];
@@ -413,10 +484,23 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final p = _pour;
     if (p == null) return;
     final target = _bottles[p.to];
-    _bottles[p.from].pourInto(target);
+    final source = _bottles[p.from];
+    final hiddenBefore = source.hidden;
+    source.pourInto(target);
     _moves++;
     setState(() => _pour = null);
     _pourCtrl.reset();
+
+    // 물음표 칸이 드러남
+    if (source.hidden < hiddenBefore && source.layers.isNotEmpty) {
+      Future<void>.delayed(const Duration(milliseconds: 120), () => SoundManager.play(Sfx.reveal));
+      final top = _slotTopLeft(p.from);
+      final y = top.dy + BottleRenderer.surfaceY(_skinOf(p.from), source.layers.length - 0.5);
+      _bursts.add(ParticleBurst.around(
+          Offset(top.dx + BottleGeom.width / 2, y), waterColor(source.topColor!), _fxClock.value,
+          count: 14, speed: 110, life: const Duration(milliseconds: 650), seed: _moves * 7 + p.from));
+      _startFx();
+    }
 
     if (target.isCompleted) {
       SoundManager.play(Sfx.corkPop);
@@ -445,6 +529,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     if (_bottles.every((b) => b.isEmpty || b.isCompleted)) {
       _onWin();
+    } else if (_daily && _movesLeft <= 0) {
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        if (mounted && !_busy) _showOutOfMoves();
+      });
     } else if (!HintSolver.hasAnyMove(_bottles)) {
       Future<void>.delayed(const Duration(milliseconds: 350), () {
         if (mounted && !_busy) _showStuck(noMoves: true);
@@ -484,7 +572,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         SoundManager.haptic(HapticKind.medium);
         _bursts.add(ParticleBurst.around(slot, waterColor(color), now, count: 24, speed: 170, seed: i * 17 + _moves));
         _texts.add(_FloatText(treasureName(color), slot.translate(0, 44), now, const Color(0xFFFFE082), 15));
-        _data.addTreasures(1);
+        // 보물은 판을 깼을 때 한꺼번에 도감에 넣음 (다시 시작으로 여러 번 모으기 방지)
       }
     }
     final corksRunning = _corkStart.values.any((s) => now - s < _corkDuration);
@@ -515,14 +603,28 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   // ───────────────────────── 승리 ─────────────────────────
 
-  int get _reward => (20 + (_level ~/ 5) * 5) * (GameData.isSpecialLevel(_level) ? 2 : 1);
+  int get _reward {
+    if (_daily) return GameData.challengeReward;
+    final base = (20 + (_level ~/ 5) * 5) * (GameData.isSpecialLevel(_level) ? 2 : 1);
+    return _mystery ? base + 15 : base;
+  }
 
   Future<void> _onWin() async {
     setState(() => _won = true);
     final cleared = _level;
-    final reward = _reward;
-    _data.addCoins(reward);
-    _data.setLevel(cleared + 1);
+    final collected = [
+      for (final i in _trophyOrder)
+        if (i < _bottles.length) _bottles[i].layers.first
+    ];
+    _data.collectTreasures(collected);
+    int reward;
+    if (_daily) {
+      reward = _data.completeChallenge(); // 오늘 이미 깼으면 0
+    } else {
+      reward = _reward;
+      _data.addCoins(reward);
+      _data.completeLevel(cleared);
+    }
 
     // 마지막 보물이 진열대에 들어갈 때까지 기다림
     var wait = const Duration(milliseconds: 650);
@@ -560,19 +662,27 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       transitionDuration: const Duration(milliseconds: 420),
       pageBuilder: (_, __, ___) => _ClearDialog(
           level: cleared,
+          title: _daily ? '오늘의 도전 성공!' : null,
           reward: reward,
           moves: _moves,
           stars: _itemsUsed == 0 ? 3 : (_itemsUsed <= 2 ? 2 : 1),
-          treasures: [for (final i in _trophyOrder) if (i < _bottles.length) _bottles[i].layers.first]),
+          canTriple: reward > 0,
+          nextLabel: _daily ? '로비로' : null,
+          treasures: collected),
       transitionBuilder: (_, anim, __, child) => ScaleTransition(
         scale: CurvedAnimation(parent: anim, curve: Curves.elasticOut),
         child: FadeTransition(opacity: anim, child: child),
       ),
     );
     if (!mounted) return;
-    if (tripled == true) {
+    if (tripled == true && reward > 0) {
       _data.addCoins(reward * 2);
       SoundManager.play(Sfx.coin);
+    }
+
+    if (_daily) {
+      Navigator.of(context).maybePop();
+      return;
     }
 
     void next() {
@@ -616,11 +726,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _selected = null;
       _corkStart.removeWhere((i, _) => i >= _bottles.length || !_bottles[i].isCompleted);
       // 되돌려서 다시 미완성이 된 병은 보물에서 빠지고 제자리로 돌아옴
-      final gone = [for (final i in _flyStart.keys) if (i >= _bottles.length || !_bottles[i].isCompleted) i];
+      final gone = [
+        for (final i in _flyStart.keys)
+          if (i >= _bottles.length || !_bottles[i].isCompleted) i
+      ];
       for (final i in gone) {
         _flyStart.remove(i);
         _launched.remove(i);
-        if (_landedAt.remove(i) != null) _data.addTreasures(-1);
+        _landedAt.remove(i);
         _trophyOrder.remove(i);
       }
     });
@@ -657,11 +770,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     setState(_resetBoard);
   }
 
-  /// 힌트: 판마다 1번 무료, 그다음은 보상형 광고
+  /// 힌트: 판마다 1번 무료, 그다음은 룰렛에서 받은 힌트 쿠폰, 없으면 보상형 광고
   void _askHint() {
     if (_busy) return;
     if (_hintsFree > 0) {
       _hintsFree--;
+      _showHint();
+    } else if (_data.useHintToken()) {
       _showHint();
     } else {
       AdHelper.showRewarded(context, onRewardEarned: () {
@@ -748,8 +863,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                             Icon(icon, color: Colors.white),
                             const SizedBox(width: 6),
                             Text(label,
-                                style:
-                                    const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
                           ],
                         ),
                       ),
@@ -772,16 +886,118 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
   }
 
+  /// 오늘의 도전: 이동 횟수를 다 썼을 때
+  Future<void> _showOutOfMoves() async {
+    SoundManager.play(Sfx.error);
+    SoundManager.haptic(HapticKind.heavy);
+    final retry = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black54,
+      builder: (context) => Center(
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: GlassPanel(
+              color: _data.theme.panel,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.timer_off_rounded, color: Color(0xFFFFD54F), size: 48),
+                  const SizedBox(height: 6),
+                  const Text('이동 횟수를 다 썼어요',
+                      style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 6),
+                  Text('$_moveLimit번 안에 모두 채우면 ${GameData.challengeReward}코인!',
+                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                  const SizedBox(height: 18),
+                  Button3D(
+                    key: const ValueKey('daily_retry'),
+                    onTap: () => Navigator.of(context).pop(true),
+                    color: const Color(0xFF9333EA),
+                    shadowColor: const Color(0xFF6B21A8),
+                    height: 48,
+                    width: double.infinity,
+                    child: const Text('다시 도전',
+                        style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 10),
+                  Button3D(
+                    key: const ValueKey('daily_quit'),
+                    onTap: () => Navigator.of(context).pop(false),
+                    color: const Color(0xFF475569),
+                    shadowColor: const Color(0xFF1E293B),
+                    height: 48,
+                    width: double.infinity,
+                    child: const Text('로비로',
+                        style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (retry == true) {
+      setState(_resetBoard);
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  /// 안내 문구. 병을 가리거나 터치를 막지 않도록 보드 위쪽에 잠깐 띄움
+  /// (예전 SnackBar 는 두 줄 판의 아랫줄 병을 덮어 탭이 먹히지 않았음)
+  String? _toastText;
+  Timer? _toastTimer;
+
   void _toast(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(text, textAlign: TextAlign.center),
-        duration: const Duration(milliseconds: 1600),
-        behavior: SnackBarBehavior.floating,
-        // 아이템 버튼을 가리지 않도록 보드 아래쪽에 띄움
-        margin: const EdgeInsets.fromLTRB(32, 0, 32, 150),
-      ));
+    _toastTimer?.cancel();
+    setState(() => _toastText = text);
+    _toastTimer = Timer(const Duration(milliseconds: 2000), () {
+      if (mounted) setState(() => _toastText = null);
+    });
+  }
+
+  Widget _toastView() {
+    final text = _toastText;
+    return Positioned(
+      left: 24,
+      right: 24,
+      top: 0,
+      child: IgnorePointer(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: SlideTransition(
+              position: Tween(begin: const Offset(0, -0.4), end: Offset.zero).animate(anim),
+              child: child,
+            ),
+          ),
+          child: text == null
+              ? const SizedBox.shrink()
+              : Center(
+                  key: ValueKey(text),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xEE1E293B),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white24),
+                      boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 12)],
+                    ),
+                    child: Text(text,
+                        key: const ValueKey('game_toast'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+        ),
+      ),
+    );
   }
 
   // ───────────────────────── 화면 ─────────────────────────
@@ -791,19 +1007,25 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     return ListenableBuilder(
       listenable: _data,
       builder: (context, _) => Scaffold(
-        body: ThemeBackground(
-          theme: _data.theme,
+        body: _background(
           child: SafeArea(
             child: Column(
               children: [
                 _hud(),
                 Expanded(
-                  child: _loading
-                      ? const Center(child: CircularProgressIndicator(color: Colors.white))
-                      : Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Center(child: FittedBox(child: _board())),
-                        ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: _loading
+                            ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                            : Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                child: Center(child: FittedBox(child: _board())),
+                              ),
+                      ),
+                      _toastView(),
+                    ],
+                  ),
                 ),
                 _itemBar(),
                 const SizedBox(height: 8),
@@ -818,6 +1040,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         ),
       ),
     );
+  }
+
+  /// 일반 레벨은 월드 맵 지역 배경(설정에서 끌 수 있음), 오늘의 도전은 고른 테마
+  Widget _background({required Widget child}) {
+    if (!_daily && _data.mapBackground) {
+      return RegionBackground(region: regionForLevel(_level), child: child);
+    }
+    return ThemeBackground(theme: _data.theme, child: child);
   }
 
   Widget _hud() {
@@ -865,7 +1095,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             shaderCallback: (r) => const LinearGradient(
               colors: [Color(0xFFE0E7FF), Color(0xFFA5B4FC), Color(0xFFF0ABFC)],
             ).createShader(r),
-            child: Text('LEVEL $_level',
+            child: Text(_daily ? '오늘의 도전' : 'LEVEL $_level',
                 key: const ValueKey('game_level'),
                 style: const TextStyle(
                   color: Colors.white,
@@ -883,7 +1113,15 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: special ? const Color(0x99FFD54F) : Colors.white24),
             ),
-            child: Text(special ? '★ 스페셜 스테이지 · 이동 $_moves' : '이동 $_moves',
+            child: Text(
+                key: const ValueKey('move_info'),
+                _daily
+                    ? '남은 이동 $_movesLeft / $_moveLimit'
+                    : special
+                        ? '★ 스페셜 스테이지 · 이동 $_moves'
+                        : _mystery
+                            ? '❓ 물음표 레벨 · 이동 $_moves'
+                            : '${regionForLevel(_level).label} · 이동 $_moves',
                 style: TextStyle(
                     color: special ? const Color(0xFFFFD54F) : Colors.white70,
                     fontSize: 13,
@@ -930,7 +1168,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             key: const ValueKey('hint_button'),
             icon: Icons.lightbulb_rounded,
             label: '힌트',
-            badge: _hintsFree > 0 ? '$_hintsFree' : 'AD',
+            badge: _hintsFree > 0 ? '$_hintsFree' : (_data.hintTokens > 0 ? '${_data.hintTokens}' : 'AD'),
             color: const Color(0xFFCA8A04),
             onTap: _askHint,
           ),
@@ -1230,7 +1468,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             ),
             border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 0.8),
             boxShadow: [
-              BoxShadow(color: const Color(0xFF818CF8).withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6)),
+              BoxShadow(
+                  color: const Color(0xFF818CF8).withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6)),
               BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 8)),
             ],
           ),
@@ -1272,31 +1511,31 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                 : _launched.contains(i)
                     ? _pedestal(i)
                     : TweenAnimationBuilder<double>(
-                    key: ValueKey('enter_${_levelRequest}_$i'),
-                    tween: Tween(begin: 0, end: 1),
-                    duration: Duration(milliseconds: total),
-                    builder: (context, t, child) {
-                      final local = Interval(delay / total, 1, curve: Curves.easeOutBack).transform(t);
-                      return Opacity(
-                        opacity: Interval(delay / total, 1).transform(t),
-                        child: Transform.translate(offset: Offset(0, -70 * (1 - local)), child: child),
-                      );
-                    },
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: lift),
-                      duration: const Duration(milliseconds: 160),
-                      curve: Curves.easeOutBack,
-                      builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
-                      child: BottleView(
-                        key: ValueKey('bottle_$i'),
-                        skin: _skinOf(i),
-                        segments: segments,
-                        selected: selected,
-                        completed: bottle.isCompleted,
-                        corkT: _corkT(i),
+                        key: ValueKey('enter_${_levelRequest}_$i'),
+                        tween: Tween(begin: 0, end: 1),
+                        duration: Duration(milliseconds: total),
+                        builder: (context, t, child) {
+                          final local = Interval(delay / total, 1, curve: Curves.easeOutBack).transform(t);
+                          return Opacity(
+                            opacity: Interval(delay / total, 1).transform(t),
+                            child: Transform.translate(offset: Offset(0, -70 * (1 - local)), child: child),
+                          );
+                        },
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(end: lift),
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOutBack,
+                          builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
+                          child: BottleView(
+                            key: ValueKey('bottle_$i'),
+                            skin: _skinOf(i),
+                            segments: segments,
+                            selected: selected,
+                            completed: bottle.isCompleted,
+                            corkT: _corkT(i),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
           ),
         ),
       ),
@@ -1311,8 +1550,18 @@ class _ClearDialog extends StatelessWidget {
   final int moves;
   final int stars;
   final List<int> treasures;
+  final String? title; // 오늘의 도전 등 다른 제목
+  final bool canTriple; // 받은 코인이 있을 때만 3배 버튼
+  final String? nextLabel;
   const _ClearDialog(
-      {required this.level, required this.reward, required this.moves, required this.stars, required this.treasures});
+      {required this.level,
+      required this.reward,
+      required this.moves,
+      required this.stars,
+      required this.treasures,
+      this.title,
+      this.canTriple = true,
+      this.nextLabel});
 
   /// 별이 하나씩 튀어나오는 연출
   Widget _star(int index, double size) {
@@ -1368,7 +1617,7 @@ class _ClearDialog extends StatelessWidget {
                           TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 3)),
                 ),
                 const SizedBox(height: 4),
-                Text('레벨 $level 완료 · $moves번 이동',
+                Text(title != null ? '$title · $moves번 이동' : '레벨 $level 완료 · $moves번 이동',
                     style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w600)),
                 if (treasures.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -1409,33 +1658,40 @@ class _ClearDialog extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-                Button3D(
-                  key: const ValueKey('triple_button'),
-                  onTap: () => AdHelper.showRewarded(
-                    context,
-                    onRewardEarned: () {
-                      if (context.mounted) Navigator.of(context).pop(true);
-                    },
+                if (reward == 0)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text('오늘 보상은 이미 받았어요', style: TextStyle(color: Colors.white60, fontSize: 12)),
                   ),
-                  color: const Color(0xFFF59E0B),
-                  shadowColor: const Color(0xFFB45309),
-                  height: 54,
-                  width: double.infinity,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.smart_display_rounded, color: Colors.white),
-                        const SizedBox(width: 6),
-                        Text('광고 보고 코인 3배 (+${reward * 3})',
-                            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
-                      ],
+                const SizedBox(height: 20),
+                if (canTriple) ...[
+                  Button3D(
+                    key: const ValueKey('triple_button'),
+                    onTap: () => AdHelper.showRewarded(
+                      context,
+                      onRewardEarned: () {
+                        if (context.mounted) Navigator.of(context).pop(true);
+                      },
+                    ),
+                    color: const Color(0xFFF59E0B),
+                    shadowColor: const Color(0xFFB45309),
+                    height: 54,
+                    width: double.infinity,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.smart_display_rounded, color: Colors.white),
+                          const SizedBox(width: 6),
+                          Text('광고 보고 코인 3배 (+${reward * 3})',
+                              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 12),
+                ],
                 Button3D(
                   key: const ValueKey('next_button'),
                   onTap: () => Navigator.of(context).pop(false),
@@ -1443,8 +1699,8 @@ class _ClearDialog extends StatelessWidget {
                   shadowColor: const Color(0xFF15803D),
                   height: 54,
                   width: double.infinity,
-                  child: const Text('다음 레벨',
-                      style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+                  child: Text(nextLabel ?? '다음 레벨',
+                      style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
                 ),
               ],
             ),
@@ -1454,7 +1710,6 @@ class _ClearDialog extends StatelessWidget {
     );
   }
 }
-
 
 /// 완성된 병이 살짝 떠올랐다가 '슝' 하고 진열대로 날아가며 보물로 변하는 그림
 class _FlightPainter extends CustomPainter {

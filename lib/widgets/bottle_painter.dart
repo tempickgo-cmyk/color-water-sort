@@ -31,7 +31,13 @@ List<WaterSegment> segmentsFor(
   double addUnits = 0,
 }) {
   final segs = <WaterSegment>[];
-  for (final c in bottle.layers) {
+  for (int i = 0; i < bottle.layers.length; i++) {
+    // 물음표 칸은 칸마다 따로 (칸마다 ? 표시)
+    if (bottle.isHidden(i)) {
+      segs.add(const WaterSegment(kHiddenColor, 1));
+      continue;
+    }
+    final c = bottle.layers[i];
     if (segs.isNotEmpty && segs.last.color == c) {
       segs[segs.length - 1] = WaterSegment(c, segs.last.units + 1);
     } else {
@@ -59,7 +65,32 @@ List<WaterSegment> segmentsFor(
   return segs;
 }
 
-Color waterColor(int index) => BottleModel.colorPalette[index % BottleModel.colorPalette.length];
+/// 물음표 칸(가려진 색)을 그릴 때 쓰는 특수 색 번호
+const int kHiddenColor = 99;
+const Color _hiddenWater = Color(0xFF3A4152);
+
+Color waterColor(int index) =>
+    index == kHiddenColor ? _hiddenWater : BottleModel.colorPalette[index % BottleModel.colorPalette.length];
+
+final Map<int, TextPainter> _qCache = {};
+TextPainter _questionMark(double size) {
+  final key = size.round();
+  return _qCache.putIfAbsent(key, () {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: '?',
+        style: TextStyle(
+          fontSize: key.toDouble(),
+          fontWeight: FontWeight.w900,
+          color: Colors.white.withValues(alpha: 0.85),
+          shadows: const [Shadow(color: Colors.black54, blurRadius: 3)],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    return tp;
+  });
+}
 
 Color _shade(Color c, double amount) {
   // amount > 0 밝게, < 0 어둡게
@@ -498,6 +529,19 @@ class BottleRenderer {
             stops: const [0, 0.45, 1],
           ).createShader(rect),
       );
+      if (segments[k].color == kHiddenColor && prevY - y > 8) {
+        // 가려진 칸: 줄무늬 + 물음표
+        final stripe = Paint()
+          ..color = Colors.white.withValues(alpha: 0.06)
+          ..strokeWidth = 3;
+        for (double sx = minX - 20; sx < maxX + 20; sx += 9) {
+          canvas.drawLine(Offset(sx, prevY), Offset(sx + (prevY - y), y), stripe);
+        }
+        final tp = _questionMark(math.min(18.0, (prevY - y) * 0.75));
+        final cx = (minX + maxX) / 2;
+        final cy = (y + prevY) / 2;
+        tp.paint(canvas, Offset(cx - tp.width / 2, cy - tp.height / 2));
+      }
       prevY = y;
     }
     // 액체 전체에 좌우 입체감(가운데 밝고 양 끝 어둡게)
@@ -659,8 +703,8 @@ class BottleRenderer {
 
   static const _gold = [Color(0xFF8D6E00), Color(0xFFFFE082), Color(0xFFFFC107), Color(0xFF8D6E00)];
 
-  static Paint _goldPaint(Rect r) => Paint()
-    ..shader = const LinearGradient(colors: _gold, stops: [0, 0.4, 0.7, 1]).createShader(r);
+  static Paint _goldPaint(Rect r) =>
+      Paint()..shader = const LinearGradient(colors: _gold, stops: [0, 0.4, 0.7, 1]).createShader(r);
 
   /// 병마다 다른 장식 (금테, 끈, 반짝이 무늬)
   static void _paintDecor(Canvas canvas, BottleSkin skin) {
@@ -833,8 +877,7 @@ class BottleRenderer {
     canvas.drawPath(
       top,
       Paint()
-        ..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors)
-            .createShader(b)
+        ..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors).createShader(b)
         ..color = Colors.white.withValues(alpha: alpha),
     );
     canvas.drawPath(

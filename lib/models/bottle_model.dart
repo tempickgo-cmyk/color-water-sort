@@ -6,9 +6,22 @@ class BottleModel {
   /// 아래층(index 0)부터 위층(index n-1)까지 쌓인 색상 인덱스 리스트
   final List<int> layers;
 
-  BottleModel({required List<int> layers}) : layers = List<int>.from(layers);
+  /// 물음표 레벨: 아래에서부터 가려진 칸 수. 맨 위 칸은 항상 보임.
+  int hidden;
 
-  BottleModel clone() => BottleModel(layers: List<int>.from(layers));
+  BottleModel({required List<int> layers, this.hidden = 0}) : layers = List<int>.from(layers);
+
+  BottleModel clone() => BottleModel(layers: List<int>.from(layers), hidden: hidden);
+
+  /// i 번째 칸(아래가 0)이 가려져 있는지
+  bool isHidden(int i) => i < hidden;
+
+  /// 맨 위 칸이 바뀐 뒤 새로 맨 위가 된 칸을 드러냄. 완성된 병은 모두 드러냄.
+  void _reveal() {
+    if (hidden > layers.length - 1) hidden = layers.isEmpty ? 0 : layers.length - 1;
+    if (hidden < 0) hidden = 0;
+    if (isCompleted) hidden = 0;
+  }
 
   bool get isEmpty => layers.isEmpty;
   bool get isFull => layers.length >= maxCapacity;
@@ -58,6 +71,8 @@ class BottleModel {
       layers.removeLast();
       target.layers.add(colorToMove);
     }
+    _reveal();
+    target._reveal();
     return actualMove;
   }
 

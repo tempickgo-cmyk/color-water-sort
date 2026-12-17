@@ -45,8 +45,10 @@ class _SettingsDialog extends StatelessWidget {
                     data.setVibration(v);
                     SoundManager.haptic(HapticKind.medium);
                   }, 'set_vibration'),
-                  _row(Icons.category_rounded, '가진 병 모양 섞어서 내기', data.mixShapes, (v) => data.setMixShapes(v),
-                      'set_mix'),
+                  _row(
+                      Icons.category_rounded, '가진 병 모양 섞어서 내기', data.mixShapes, (v) => data.setMixShapes(v), 'set_mix'),
+                  _row(Icons.map_rounded, '게임 중 월드 맵 지역 배경', data.mapBackground, (v) => data.setMapBackground(v),
+                      'set_map_bg'),
                   const SizedBox(height: 6),
                   Text(
                     '5레벨마다 나오는 스페셜 스테이지에서는 모든 병 모양이 함께 나와요.',
@@ -79,8 +81,7 @@ class _SettingsDialog extends StatelessWidget {
           Icon(icon, color: Colors.white70, size: 22),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(label,
-                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+            child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
           ),
           Switch(
             key: ValueKey(key),
@@ -150,7 +151,8 @@ class _DailyDialog extends StatelessWidget {
                       alignment: WrapAlignment.center,
                       children: [
                         for (int d = 0; d < GameData.dailyRewards.length; d++)
-                          _dayTile(d, GameData.dailyRewards[d], done: canClaim ? d < today : d <= today, now: canClaim && d == today),
+                          _dayTile(d, GameData.dailyRewards[d],
+                              done: canClaim ? d < today : d <= today, now: canClaim && d == today),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -206,9 +208,12 @@ class _DailyDialog extends StatelessWidget {
   }
 
   void _done(BuildContext context, int got) {
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
+    // 창을 닫기 전에 안내창(ScaffoldMessenger)을 잡아 둠 (닫힌 창의 context 를 쓰지 않게)
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Navigator.of(context).maybePop();
+    if (got <= 0) return;
+    messenger
+      ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('🎁 코인 $got개를 받았어요!')));
   }
 
@@ -218,9 +223,8 @@ class _DailyDialog extends StatelessWidget {
       width: last ? 140 : 66,
       height: 80,
       decoration: BoxDecoration(
-        color: now
-            ? const Color(0xFFF59E0B).withValues(alpha: 0.35)
-            : Colors.white.withValues(alpha: done ? 0.05 : 0.1),
+        color:
+            now ? const Color(0xFFF59E0B).withValues(alpha: 0.35) : Colors.white.withValues(alpha: done ? 0.05 : 0.1),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: now ? const Color(0xFFFFD54F) : Colors.white24, width: now ? 2.5 : 1),
       ),
@@ -230,7 +234,8 @@ class _DailyDialog extends StatelessWidget {
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('${d + 1}일', style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
+              Text('${d + 1}일',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
               CoinIcon(size: last ? 26 : 20),
               const SizedBox(height: 2),

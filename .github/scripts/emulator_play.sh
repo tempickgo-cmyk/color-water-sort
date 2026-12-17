@@ -39,7 +39,7 @@ shot shot0_daily               # 처음 켜면 출석 보상 창이 뜸
 tap 50 62; sleep 3            # '받기' 눌러 출석 보상 받기 (창이 닫힘)
 shot shot0b_claimed
 shot shot1_home
-tap 50 68; sleep 8            # PLAY (버튼 가운데)
+tap 50 75; sleep 8            # PLAY (버튼 가운데, 6차에 기능 버튼 줄이 생겨 조금 아래로)
 shot shot2_game
 tap 12 52; sleep 0.7          # 레벨 1 첫 병 선택
 shot shot3_selected
@@ -55,6 +55,22 @@ tap 12 52; sleep 1.3          # 힌트 표시 지우기
 for fx in 31 50 69 88 12 31 69 50 88 12; do tap $fx 52; sleep 1.3; done
 sleep 4
 shot shot7_more
+# 6차: 로비로 돌아가 새 기능 화면 확인
+adb shell input keyevent 4; sleep 3
+shot shot8_lobby
+tap 84 13; sleep 3            # 행운 룰렛
+tap 50 72; sleep 5            # 무료로 돌리기 (3.5초 회전)
+shot shot9_roulette
+adb shell input keyevent 4; sleep 2   # 룰렛 창 닫기
+tap 61 13; sleep 3            # 보물 도감
+shot shot10_codex
+adb shell input keyevent 4; sleep 2
+tap 15 13; sleep 4            # 월드 맵
+shot shot11_map
+adb shell input keyevent 4; sleep 3
+tap 38 13; sleep 10           # 오늘의 도전
+shot shot12_challenge
+adb shell input keyevent 4; sleep 3
 adb shell pidof $PKG || echo "APP NOT RUNNING"
 adb logcat -d > logcat.txt
 grep -n -E "FATAL|E/flutter|AndroidRuntime" logcat.txt | grep -v -E "^.*AndroidRuntime.*(START|Calling main|VM exiting)" | head -60 || true
