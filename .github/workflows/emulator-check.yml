@@ -37,6 +37,8 @@ jobs:
           arch: x86_64
           disable-animations: false
           profile: pixel_6
+          # 2026-12: the runner's emulator 37.3 crashed with host GPU (swiftshader_indirect) on Flutter screens; render inside the guest instead
+          emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim
           script: bash .github/scripts/emulator_play.sh
 
       - name: Attach screenshots to the release
