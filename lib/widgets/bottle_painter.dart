@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/bottle_model.dart';
 import '../models/cosmetics.dart';
+import 'pour_trail.dart';
 import 'skin_aura.dart';
 
 /// 병 한 개의 크기와 공통 치수 (게임판·애니메이션·상점 미리보기에서 함께 사용)
@@ -524,6 +525,7 @@ class BottleRenderer {
     double corkT = 0,
     double ripple = 0,
     double ripplePhase = 0,
+    CapStyle? cap,
   }) {
     final shape = _SkinShape.of(skin);
     final matrix = Matrix4.identity()
@@ -605,7 +607,7 @@ class BottleRenderer {
     canvas.save();
     canvas.transform(matrix.storage);
     _paintGlassFront(canvas, shape, selected);
-    if (completed) _paintCork(canvas, shape, corkT);
+    if (completed) _paintCork(canvas, shape, corkT, cap ?? skin.cap);
     canvas.restore();
   }
 
@@ -1084,12 +1086,11 @@ class BottleRenderer {
 
   /// 완성된 병의 마개. 다이아몬드 병은 황금 캡, 나머지는 코르크.
   /// [t] 0→1 동안 위에서 떨어져 '퐁' 하고 튕기며 닫힘
-  static void _paintCork(Canvas canvas, _SkinShape shape, double t) {
+  static void _paintCork(Canvas canvas, _SkinShape shape, double t, CapStyle cap) {
     final e = Curves.elasticOut.transform(t.clamp(0.0, 1.0));
     final drop = -56.0 * (1 - e);
     final alpha = (t * 4).clamp(0.0, 1.0);
-    final cap = shape.skin.cap;
-    if (cap == CapStyle.gem || cap == CapStyle.heart || cap == CapStyle.star) {
+    if (cap != CapStyle.cork && cap != CapStyle.golden) {
       _paintFancyStopper(canvas, shape, cap, drop, alpha);
       return;
     }
@@ -1169,6 +1170,26 @@ class BottleRenderer {
         }
         top.close();
         colors = const [Color(0xFFFFF8E1), Color(0xFFFFD54F), Color(0xFFFF8F00)];
+      case CapStyle.flower:
+        // 꽃잎 다섯 장
+        top = Path();
+        for (int k = 0; k < 5; k++) {
+          final a = -math.pi / 2 + k * 2 * math.pi / 5;
+          top.addOval(Rect.fromCircle(center: c + Offset.fromDirection(a, 5.2), radius: 4.6));
+        }
+        colors = const [Color(0xFFFFE4F1), Color(0xFFF9A8D4), Color(0xFFDB2777)];
+      case CapStyle.crown:
+        // 뾰족한 봉우리 셋의 왕관
+        top = Path()
+          ..moveTo(c.dx - 11, c.dy + 7)
+          ..lineTo(c.dx - 12, c.dy - 6)
+          ..lineTo(c.dx - 5.5, c.dy)
+          ..lineTo(c.dx, c.dy - 10)
+          ..lineTo(c.dx + 5.5, c.dy)
+          ..lineTo(c.dx + 12, c.dy - 6)
+          ..lineTo(c.dx + 11, c.dy + 7)
+          ..close();
+        colors = const [Color(0xFFFFF8E1), Color(0xFFFFD54F), Color(0xFFB8860B)];
       default:
         // 보석: 깎인 다이아몬드 모양
         top = Path()
@@ -1198,6 +1219,19 @@ class BottleRenderer {
         ..strokeWidth = 0.8
         ..color = Colors.white.withValues(alpha: 0.7 * alpha),
     );
+    if (cap == CapStyle.flower) {
+      // 노란 꽃술
+      canvas.drawCircle(c, 3.4, Paint()..color = const Color(0xFFFDE047).withValues(alpha: alpha));
+      canvas.drawCircle(c.translate(-0.8, -0.8), 1.2, Paint()..color = Colors.white.withValues(alpha: 0.8 * alpha));
+    } else if (cap == CapStyle.crown) {
+      // 봉우리 끝 보석 구슬과 가운데 루비
+      final gem = Paint()..color = const Color(0xFFFFF3C4).withValues(alpha: alpha);
+      for (final o in const [Offset(-12, -6), Offset(0, -10), Offset(12, -6)]) {
+        canvas.drawCircle(c + o, 1.8, gem);
+      }
+      canvas.drawCircle(c.translate(0, 2.5), 2.6, Paint()..color = const Color(0xFFE11D48).withValues(alpha: alpha));
+      canvas.drawCircle(c.translate(-0.7, 1.8), 0.9, Paint()..color = Colors.white.withValues(alpha: 0.85 * alpha));
+    }
     _sparkle(canvas, Offset(b.left + b.width * 0.35, b.top + b.height * 0.35), 2.4,
         Colors.white.withValues(alpha: 0.9 * alpha));
   }
@@ -1240,8 +1274,10 @@ class BottleView extends StatelessWidget {
   final double corkT;
   final double ripple; // 물을 받는 중 수면 출렁임 0..1
   final double ripplePhase;
+  final CapStyle? cap; // 11차: 상점에서 고른 마개 (없으면 병에 맞춤)
 
   const BottleView({
+    this.cap,
     super.key,
     required this.skin,
     required this.segments,
@@ -1277,6 +1313,7 @@ class _BottleViewPainter extends CustomPainter {
       corkT: v.corkT,
       ripple: v.ripple,
       ripplePhase: v.ripplePhase,
+      cap: v.cap,
     );
   }
 
@@ -1299,9 +1336,13 @@ class PourPainter extends CustomPainter {
   final double flow; // 지금 흐르는 세기 0..1 (물줄기 굵기)
   final double phase; // 초 단위 시계 (물줄기 일렁임)
   final int dustTier; // 8차: 영웅·전설 병은 물줄기를 따라 반짝이가 흩날림
+  final PourTrail trail; // 11차: 상점에서 산 물줄기 효과
+  final CapStyle? cap;
 
   PourPainter({
     this.dustTier = 0,
+    this.trail = PourTrail.none,
+    this.cap,
     required this.skin,
     required this.topLeft,
     required this.angle,
@@ -1391,7 +1432,10 @@ class PourPainter extends CustomPainter {
       final b = centers[k + 1];
       canvas.drawLine(a.translate(-base * 0.12, 0), b.translate(-base * 0.12, 0), hl);
     }
-    if (dustTier >= 3 && cut < 0.6) SkinAuraPainter.pourDust(canvas, at(cut), at(grow), phase, dustTier);
+    if (dustTier >= 2 && cut < 0.6) SkinAuraPainter.pourDust(canvas, at(cut), at(grow), phase, dustTier);
+    if (trail != PourTrail.none) {
+      PourTrailPainter.paint(canvas, trail, at, cut, grow, phase, c, strength: 1 - cut, width: base * thin);
+    }
     // 수면에 닿는 곳: 작은 물보라와 거품
     if (grow >= 1 && cut < 0.5) {
       final splash = Paint()..color = _shade(c, 0.22).withValues(alpha: 0.85);

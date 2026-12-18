@@ -33,7 +33,10 @@ boss.mp3         보스 스테이지 시작
 mission.mp3      미션·업적 달성
 drip.mp3         물줄기가 끊길 때 물방울
 
-물소리(pour, drip, splash, select2)는 물속 작은 기포들이 울리는 소리를 합쳐 만들었습니다.
+11차: pour, pour2~4, pour_slow1~4, pour_fast1~4 는 tool/make_pour11.py 로 새로 만든 '조르륵' 소리입니다.
+배경음악은 tool/make_bgm11.py 로 다시 다듬었습니다 (같은 곡, 잔향과 낮은 울림을 줄임).
+
+물소리(drip, splash, select2)는 물속 작은 기포들이 울리는 소리를 합쳐 만들었습니다.
 (만든 스크립트: tool/make_sounds7.py, 화이트노이즈 없이)
 
 지금 들어 있는 파일은 임시로 만든 효과음입니다.

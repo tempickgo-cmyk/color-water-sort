@@ -47,6 +47,8 @@ class BackgroundPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
+    canvas.save();
+    canvas.clipRect(rect);
     switch (theme) {
       case BgTheme.midnight:
         _midnight(canvas, rect);
@@ -54,6 +56,12 @@ class BackgroundPainter extends CustomPainter {
         _aurora(canvas, rect);
       case BgTheme.wood:
         _wood(canvas, rect);
+      case BgTheme.sakura:
+        _sakura(canvas, rect);
+      case BgTheme.sunset:
+        _sunset(canvas, rect);
+      case BgTheme.galaxy:
+        _galaxy(canvas, rect);
     }
     // 가장자리 비네팅
     canvas.drawRect(
@@ -65,6 +73,7 @@ class BackgroundPainter extends CustomPainter {
           stops: const [0.6, 1],
         ).createShader(rect),
     );
+    canvas.restore();
   }
 
   void _midnight(Canvas canvas, Rect rect) {
@@ -207,6 +216,226 @@ class BackgroundPainter extends CustomPainter {
         ..color = const Color(0xFFFFB74D).withValues(alpha: 0.16)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 90),
     );
+  }
+
+  void _glow(Canvas canvas, Offset c, double r, Color color, double blur) {
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..color = color
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur),
+    );
+  }
+
+  // 11차: 벚꽃 정원. 분홍빛 하늘, 가지 실루엣, 흩날리는 꽃잎
+  void _sakura(Canvas canvas, Rect rect) {
+    final w = rect.width, h = rect.height;
+    final a = t * 2 * math.pi;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF3B1530), Color(0xFF5B2148), Color(0xFF3A1838), Color(0xFF1E0E24)],
+          stops: [0, 0.35, 0.7, 1],
+        ).createShader(rect),
+    );
+    _glow(canvas, Offset(w * 0.8, h * 0.12), w * 0.22, const Color(0xFFFFE4F1).withValues(alpha: 0.35), 40);
+    _glow(canvas, Offset(w * (0.25 + 0.04 * math.sin(a)), h * 0.3), w * 0.4,
+        const Color(0xFFF472B6).withValues(alpha: 0.18), 80);
+    // 위쪽 가지 실루엣과 꽃송이
+    final branch = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFF1A0A16).withValues(alpha: 0.85);
+    void limb(Offset s, Offset c, Offset e, double width) {
+      branch.strokeWidth = width;
+      canvas.drawPath(
+          Path()
+            ..moveTo(s.dx, s.dy)
+            ..quadraticBezierTo(c.dx, c.dy, e.dx, e.dy),
+          branch);
+    }
+
+    limb(Offset(-10, h * 0.05), Offset(w * 0.25, h * 0.02), Offset(w * 0.48, h * 0.1), 9);
+    limb(Offset(w * 0.2, h * 0.04), Offset(w * 0.28, h * 0.1), Offset(w * 0.32, h * 0.17), 4);
+    limb(Offset(w + 10, h * 0.16), Offset(w * 0.82, h * 0.13), Offset(w * 0.66, h * 0.2), 7);
+    final r = math.Random(11);
+    final blossoms = [
+      for (int i = 0; i < 26; i++)
+        i < 15
+            ? Offset(r.nextDouble() * w * 0.5, h * (0.01 + r.nextDouble() * 0.15))
+            : Offset(w * (0.62 + r.nextDouble() * 0.38), h * (0.1 + r.nextDouble() * 0.12)),
+    ];
+    for (int i = 0; i < blossoms.length; i++) {
+      final c = blossoms[i];
+      final s = 5 + r.nextDouble() * 6;
+      _glow(canvas, c, s * 1.6, const Color(0xFFF9A8D4).withValues(alpha: 0.25), 6);
+      for (int k = 0; k < 5; k++) {
+        final pa = k * 2 * math.pi / 5 + i;
+        canvas.drawCircle(c + Offset.fromDirection(pa, s * 0.5), s * 0.45,
+            Paint()..color = (i.isEven ? const Color(0xFFFBCFE8) : const Color(0xFFF9A8D4)).withValues(alpha: 0.9));
+      }
+      canvas.drawCircle(c, s * 0.22, Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.9));
+    }
+    // 흩날리는 꽃잎
+    for (int i = 0; i < 34; i++) {
+      final sx = r.nextDouble();
+      final speed = 0.6 + r.nextDouble() * 0.8;
+      final y = ((t * speed + r.nextDouble()) % 1.0) * (h + 40) - 20;
+      final x = (sx * w + math.sin(t * 2 * math.pi * 2 + i) * 24 + y * 0.15) % (w + 20) - 10;
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(t * 2 * math.pi * (i.isEven ? 2 : -2) + i);
+      final sz = 3.0 + r.nextDouble() * 3;
+      final petal = Path()
+        ..moveTo(0, -sz)
+        ..quadraticBezierTo(sz * 0.8, -sz * 0.3, 0, sz)
+        ..quadraticBezierTo(-sz * 0.8, -sz * 0.3, 0, -sz)
+        ..close();
+      canvas.drawPath(petal, Paint()..color = const Color(0xFFFBCFE8).withValues(alpha: 0.75));
+      canvas.restore();
+    }
+    // 바닥 풀밭의 은은한 분홍빛
+    _glow(canvas, Offset(w * 0.5, h * 1.02), w * 0.7, const Color(0xFFEC4899).withValues(alpha: 0.18), 80);
+  }
+
+  // 11차: 노을 바닷가. 주황빛 하늘, 지는 해, 반짝이는 바다
+  void _sunset(Canvas canvas, Rect rect) {
+    final w = rect.width, h = rect.height;
+    final horizon = h * 0.62;
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, horizon),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2A1240), Color(0xFF6B2150), Color(0xFFC2410C), Color(0xFFF59E0B)],
+          stops: [0, 0.4, 0.8, 1],
+        ).createShader(Rect.fromLTWH(0, 0, w, horizon)),
+    );
+    // 지는 해
+    final sun = Offset(w * 0.5, horizon - h * 0.02);
+    _glow(canvas, sun, w * 0.35, const Color(0xFFFDBA74).withValues(alpha: 0.45), 60);
+    canvas.drawCircle(
+      sun,
+      w * 0.13,
+      Paint()
+        ..shader = const RadialGradient(colors: [Color(0xFFFFF7ED), Color(0xFFFDBA74), Color(0xFFF97316)])
+            .createShader(Rect.fromCircle(center: sun, radius: w * 0.13)),
+    );
+    // 흘러가는 구름
+    final cloud = Paint()..color = const Color(0xFF7C2D52).withValues(alpha: 0.55);
+    for (final (y, size, speed, off) in [(0.16, 1.0, 0.5, 0.0), (0.28, 0.75, 0.8, 0.4), (0.42, 0.6, 1.1, 0.75)]) {
+      final x = ((t * speed + off) % 1.0) * (w + 240) - 120;
+      final c = Offset(x, h * y);
+      for (final (dx, dy, rr) in [(-34.0, 4.0, 18.0), (-10.0, -6.0, 24.0), (18.0, 0.0, 20.0), (40.0, 6.0, 14.0)]) {
+        canvas.drawOval(
+            Rect.fromCenter(center: c + Offset(dx * size, dy * size), width: rr * 2.4 * size, height: rr * 1.3 * size),
+            cloud);
+      }
+    }
+    // 바다
+    canvas.drawRect(
+      Rect.fromLTWH(0, horizon, w, h - horizon),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF7C2D12), Color(0xFF3B1A3A), Color(0xFF140B24)],
+        ).createShader(Rect.fromLTWH(0, horizon, w, h - horizon)),
+    );
+    // 해 아래 반짝이는 물결 띠
+    final r = math.Random(5);
+    for (int i = 0; i < 40; i++) {
+      final depth = r.nextDouble();
+      final y = horizon + 4 + depth * depth * (h - horizon) * 0.9;
+      final spread = 0.06 + depth * 0.28;
+      final x = w * (0.5 + (r.nextDouble() - 0.5) * 2 * spread);
+      final tw = 0.5 + 0.5 * math.sin(t * 2 * math.pi * 4 + i * 1.7);
+      final len = 6 + depth * 26;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(x, y), width: len, height: 1.6 + depth * 1.6), const Radius.circular(2)),
+        Paint()..color = const Color(0xFFFED7AA).withValues(alpha: 0.15 + 0.5 * tw * (1 - depth * 0.5)),
+      );
+    }
+    // 수평선 빛
+    canvas.drawRect(
+        Rect.fromLTWH(0, horizon - 1, w, 2), Paint()..color = const Color(0xFFFFEDD5).withValues(alpha: 0.5));
+  }
+
+  // 11차: 은하수 밤하늘. 깊은 보랏빛, 은하수 띠, 별똥별
+  void _galaxy(Canvas canvas, Rect rect) {
+    final w = rect.width, h = rect.height;
+    final a = t * 2 * math.pi;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0B0626), Color(0xFF1A0F3D), Color(0xFF0A1433), Color(0xFF050314)],
+        ).createShader(rect),
+    );
+    // 대각선으로 흐르는 은하수 띠
+    canvas.save();
+    canvas.translate(w / 2, h / 2);
+    canvas.rotate(-0.6);
+    for (final (dy, c, rr, al) in [
+      (0.0, const Color(0xFF7C3AED), 0.30, 0.30),
+      (-0.05, const Color(0xFF22D3EE), 0.18, 0.18),
+      (0.06, const Color(0xFFF472B6), 0.16, 0.16),
+    ]) {
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(0, h * dy), width: h * 1.6, height: w * rr * (1 + 0.05 * math.sin(a))),
+        Paint()
+          ..color = c.withValues(alpha: al)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 50),
+      );
+    }
+    final r = math.Random(23);
+    for (int i = 0; i < 160; i++) {
+      final x = (r.nextDouble() - 0.5) * h * 1.6;
+      final g = (r.nextDouble() + r.nextDouble() + r.nextDouble()) / 3 - 0.5;
+      final y = g * w * 0.5;
+      final tw = 0.4 + 0.6 * (0.5 + 0.5 * math.sin(a * 3 + i));
+      canvas.drawCircle(
+          Offset(x, y), r.nextDouble() * 1.1 + 0.3, Paint()..color = Colors.white.withValues(alpha: 0.7 * tw));
+    }
+    canvas.restore();
+    // 흩어진 큰 별
+    final r2 = math.Random(77);
+    for (int i = 0; i < 40; i++) {
+      final p = Offset(r2.nextDouble() * w, r2.nextDouble() * h);
+      final tw = 0.5 + 0.5 * math.sin(a * 4 + i * 2.1);
+      final sz = r2.nextDouble() * 1.5 + 0.6;
+      canvas.drawCircle(p, sz, Paint()..color = Colors.white.withValues(alpha: 0.5 + 0.5 * tw));
+      if (sz > 1.6) {
+        _glow(canvas, p, sz * 4, const Color(0xFFC4B5FD).withValues(alpha: 0.35 * tw), 4);
+      }
+    }
+    // 가끔 지나가는 별똥별 (주기마다 두 번)
+    for (int k = 0; k < 2; k++) {
+      final u = (t * 2 + k * 0.5) % 1.0;
+      if (u > 0.18) continue;
+      final p = u / 0.18;
+      final start = Offset(w * (0.2 + 0.5 * k), h * (0.08 + 0.12 * k));
+      final head = start + Offset(w * 0.45, h * 0.18) * p;
+      final tail = head - Offset(w * 0.12, h * 0.05);
+      canvas.drawLine(
+        tail,
+        head,
+        Paint()
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round
+          ..shader = LinearGradient(colors: [Colors.transparent, Colors.white.withValues(alpha: 0.9 * (1 - p))])
+              .createShader(Rect.fromPoints(tail, head)),
+      );
+    }
+    _glow(canvas, Offset(w * 0.5, h * 1.05), w * 0.6, const Color(0xFF6D28D9).withValues(alpha: 0.25), 80);
   }
 
   @override

@@ -62,7 +62,7 @@ class SoundManager with WidgetsBindingObserver {
   static bool skipPlugin = false;
 
   static const String musicFile = 'bgm.mp3';
-  static const double musicVolume = 0.32;
+  static const double musicVolume = 0.24; // 11차: 효과음보다 한 발 뒤로
 
   static bool _initialized = false;
   static bool _pluginOk = false;

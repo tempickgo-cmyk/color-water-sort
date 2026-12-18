@@ -1244,7 +1244,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _toast('되돌릴 이동이 없어요.');
       return;
     }
-    if (_undoLeft <= 0) {
+    // 11차: 되돌리기를 다 쓰면 상점에서 산 쿠폰을 먼저 씀
+    final coupon = _undoLeft <= 0 && _data.useUndoCoupon();
+    if (_undoLeft <= 0 && !coupon) {
       AdHelper.showRewarded(context, onRewardEarned: () {
         if (!mounted) return;
         setState(() => _undoLeft = _undoPerLevel);
@@ -1258,7 +1260,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     setState(() {
       _itemsUsed++;
       _bottles = _history.removeLast();
-      _undoLeft--;
+      if (!coupon) _undoLeft--;
       _moves = math.max(0, _moves - 1);
       _selected = null;
       _corkStart.removeWhere((i, _) => i >= _bottles.length || !_bottles[i].isCompleted);
@@ -1285,21 +1287,30 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _toast('빈 병은 한 판에 $_maxExtraBottles개까지 추가할 수 있어요.');
       return;
     }
+    // 11차: 상점에서 산 빈 병 쿠폰이 있으면 광고 없이 바로
+    if (_data.useBottleCoupon()) {
+      _placeExtraBottle(coupon: true);
+      return;
+    }
     AdHelper.showRewarded(context, onRewardEarned: () {
       if (!mounted) return;
-      setState(() {
-        _itemsUsed++;
-        _extraAdded++;
-        _bottles.add(BottleModel(layers: []));
-        for (final snap in _history) {
-          snap.add(BottleModel(layers: []));
-        }
-        _bottleKeys.add(GlobalKey());
-        _selected = null;
-      });
-      SoundManager.play(Sfx.unlock);
-      _toast('빈 병이 하나 생겼어요!');
+      _placeExtraBottle();
     });
+  }
+
+  void _placeExtraBottle({bool coupon = false}) {
+    setState(() {
+      _itemsUsed++;
+      _extraAdded++;
+      _bottles.add(BottleModel(layers: []));
+      for (final snap in _history) {
+        snap.add(BottleModel(layers: []));
+      }
+      _bottleKeys.add(GlobalKey());
+      _selected = null;
+    });
+    SoundManager.play(Sfx.unlock);
+    _toast(coupon ? '쿠폰으로 빈 병이 하나 생겼어요! (남은 쿠폰 ${_data.bottleCoupons}장)' : '빈 병이 하나 생겼어요!');
   }
 
   void _restart() {
@@ -1725,7 +1736,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       );
 
   Widget _itemBar() {
-    final noUndo = _undoLeft <= 0;
+    final undoCoupon = _undoLeft <= 0 && _data.undoCoupons > 0;
+    final noUndo = _undoLeft <= 0 && !undoCoupon;
+    final bottleCoupon = _data.bottleCoupons > 0;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
       padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
@@ -1736,8 +1749,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           RoundIconButton(
             key: const ValueKey('undo_button'),
             icon: noUndo ? Icons.smart_display_rounded : Icons.undo_rounded,
-            label: noUndo ? '광고로 충전' : '되돌리기',
-            badge: noUndo ? 'AD' : '$_undoLeft',
+            label: noUndo ? '광고로 충전' : (undoCoupon ? '쿠폰 되돌리기' : '되돌리기'),
+            badge: noUndo ? 'AD' : (undoCoupon ? '${_data.undoCoupons}장' : '$_undoLeft'),
             color: const Color(0xFF2563EB),
             onTap: _undo,
           ),
@@ -1753,7 +1766,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             key: const ValueKey('add_bottle_button'),
             icon: Icons.add_rounded,
             label: '빈 병 +1',
-            badge: _extraAdded >= _maxExtraBottles ? null : 'AD',
+            badge: _extraAdded >= _maxExtraBottles ? null : (bottleCoupon ? '${_data.bottleCoupons}장' : 'AD'),
             color: const Color(0xFF0D9488),
             onTap: _addBottle,
           ),
@@ -1859,6 +1872,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                             flow: _pourFlow,
                             phase: _pourClock,
                             dustTier: p.srcSkin.tier,
+                            trail: _data.trail,
                           ),
                         );
                       }),
@@ -2379,6 +2393,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                   corkT: _corkT(i),
                                   ripple: p != null && added > 0 ? _rippleNow : 0,
                                   ripplePhase: p != null && added > 0 ? _pourClock : 0,
+                                  cap: _data.capPick.capFor(_skinOf(i)),
                                 ),
                               ),
                               ..._obstacleLayers(i, bottle),
@@ -2641,6 +2656,7 @@ class _FlightPainter extends CustomPainter {
           angle: angle,
           completed: true,
           corkT: 1,
+          cap: GameData.instance.capPick.capFor(f.skin),
         );
         canvas.restore();
       }

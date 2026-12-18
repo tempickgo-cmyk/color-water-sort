@@ -116,7 +116,13 @@ void main() {
     final level = Achievement.all.firstWhere((a) => a.id == 'level');
     d.setLevel(26);
     expect(d.achReached(level), 2);
-    expect(d.claimableRewards, 1, reason: '레벨 업적 하나 (병 업적은 다 받음)');
+    // 오늘 뽑힌 미션 중 병 완성 미션이 있으면 그것도 받을 수 있으므로 미션 몫은 빼고 셈 (날짜마다 미션이 달라짐)
+    var missions = 0;
+    for (int i = 0; i < 3 && i < d.todayMissions.length; i++) {
+      if (d.missionDone(i) && !d.missionClaimedAt(i)) missions++;
+    }
+    if (d.canClaimMissionBonus) missions++;
+    expect(d.claimableRewards - missions, 1, reason: '레벨 업적 하나 (병 업적은 다 받음)');
   });
 
   test('저장한 미션·업적·튜토리얼·알림 값이 다시 불러와짐', () async {

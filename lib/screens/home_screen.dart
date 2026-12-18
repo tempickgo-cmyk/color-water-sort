@@ -285,7 +285,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       icon: Icons.storefront_rounded,
                       label: '상점',
                       color: const Color(0xFFF59E0B),
-                      onTap: () => _openShop(0),
+                      onTap: () => _openShop(ShopTabs.skins),
                     ),
                     const SizedBox(width: 16),
                     _menuButton(
@@ -293,7 +293,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       icon: Icons.palette_rounded,
                       label: '배경 테마',
                       color: data.theme.accent,
-                      onTap: () => _openShop(1),
+                      onTap: () => _openShop(ShopTabs.themes),
                     ),
                   ],
                 ),

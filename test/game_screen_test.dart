@@ -137,7 +137,7 @@ void main() {
     expect(GameData.instance.skin, BottleSkin.flask);
     expect(GameData.instance.coins, 700);
 
-    await tester.tap(find.widgetWithText(Tab, '배경 테마'));
+    await tester.tap(find.widgetWithText(Tab, '배경'));
     await _settle(tester, frames: 6);
     expect(find.text('몽환적 오로라'), findsOneWidget);
     expect(tester.takeException(), isNull);

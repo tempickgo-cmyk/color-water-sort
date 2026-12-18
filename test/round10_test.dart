@@ -90,7 +90,7 @@ void main() {
   });
 
   test('한 판의 병이 늘어남: 레벨 46부터 11병, 71부터 12병, 모두 풀 수 있음', () {
-    expect(LevelGenerator.colorCountFor(50), 9);
+    expect(LevelGenerator.colorCountFor(50), 10);
     expect(LevelGenerator.colorCountFor(80), 10);
     for (final level in [47, 53, 71, 77, 83]) {
       final spec = LevelGenerator.specOf(level);

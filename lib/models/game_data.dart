@@ -45,6 +45,13 @@ class GameData extends ChangeNotifier {
   static const _kNotifAsked = 'water_sort_notif_asked';
   static const _kPourSpeed = 'water_sort_pour_speed';
   static const _kTaBest = 'water_sort_time_attack_best';
+  // 11차
+  static const _kCaps = 'water_sort_owned_caps';
+  static const _kCap = 'water_sort_cap';
+  static const _kTrails = 'water_sort_owned_trails';
+  static const _kTrail = 'water_sort_trail';
+  static const _kBottleCoupons = 'water_sort_bottle_coupons';
+  static const _kUndoCoupons = 'water_sort_undo_coupons';
 
   /// 보스 격파 보상
   static const int bossCoins = 500;
@@ -127,6 +134,16 @@ class GameData extends ChangeNotifier {
   /// 8차: 타임어택 최고 기록 (한 번에 깬 판 수)
   int timeAttackBest = 0;
 
+  /// 11차: 산 마개와 고른 마개, 산 물줄기 효과와 고른 효과
+  Set<CapPick> ownedCaps = {CapPick.auto};
+  CapPick capPick = CapPick.auto;
+  Set<PourTrail> ownedTrails = {PourTrail.none};
+  PourTrail trail = PourTrail.none;
+
+  /// 11차: 광고 없이 쓰는 빈 병 쿠폰, 되돌리기 쿠폰
+  int bottleCoupons = 0;
+  int undoCoupons = 0;
+
   /// 테스트에서 날짜를 바꿔 볼 수 있게
   @visibleForTesting
   static DateTime Function() now = DateTime.now;
@@ -182,6 +199,20 @@ class GameData extends ChangeNotifier {
       pourSpeed = (p.getInt(_kPourSpeed) ?? 0).clamp(0, 2);
       timeAttackBest = math.max(0, p.getInt(_kTaBest) ?? 0);
       notifAsked = p.getBool(_kNotifAsked) ?? false;
+      ownedCaps = {
+        CapPick.auto,
+        ...?p.getStringList(_kCaps)?.map((n) => _byName(CapPick.values, n)).whereType<CapPick>(),
+      };
+      capPick = _byName(CapPick.values, p.getString(_kCap) ?? '') ?? CapPick.auto;
+      if (!ownedCaps.contains(capPick)) capPick = CapPick.auto;
+      ownedTrails = {
+        PourTrail.none,
+        ...?p.getStringList(_kTrails)?.map((n) => _byName(PourTrail.values, n)).whereType<PourTrail>(),
+      };
+      trail = _byName(PourTrail.values, p.getString(_kTrail) ?? '') ?? PourTrail.none;
+      if (!ownedTrails.contains(trail)) trail = PourTrail.none;
+      bottleCoupons = math.max(0, p.getInt(_kBottleCoupons) ?? 0);
+      undoCoupons = math.max(0, p.getInt(_kUndoCoupons) ?? 0);
       if (level < 1) level = 1;
       if (coins < 0) coins = 0;
     } catch (_) {
@@ -209,6 +240,13 @@ class GameData extends ChangeNotifier {
   static BottleSkin? _skinByName(String n) {
     for (final s in BottleSkin.values) {
       if (s.name == n) return s;
+    }
+    return null;
+  }
+
+  static T? _byName<T extends Enum>(List<T> values, String n) {
+    for (final v in values) {
+      if (v.name == n) return v;
     }
     return null;
   }
@@ -255,6 +293,12 @@ class GameData extends ChangeNotifier {
     await p.setInt(_kPourSpeed, pourSpeed);
     await p.setInt(_kTaBest, timeAttackBest);
     await p.setBool(_kNotifAsked, notifAsked);
+    await p.setStringList(_kCaps, ownedCaps.map((e) => e.name).toList());
+    await p.setString(_kCap, capPick.name);
+    await p.setStringList(_kTrails, ownedTrails.map((e) => e.name).toList());
+    await p.setString(_kTrail, trail.name);
+    await p.setInt(_kBottleCoupons, bottleCoupons);
+    await p.setInt(_kUndoCoupons, undoCoupons);
   }
 
   Future<void>? _saving;
@@ -417,6 +461,89 @@ class GameData extends ChangeNotifier {
     coins -= t.price;
     ownedThemes.add(t);
     theme = t;
+    _changed();
+    return true;
+  }
+
+  /// 11차: 마개 사기·고르기
+  bool buyCap(CapPick c) {
+    if (ownedCaps.contains(c) || coins < c.price) return false;
+    coins -= c.price;
+    ownedCaps.add(c);
+    capPick = c;
+    _changed();
+    return true;
+  }
+
+  void unlockCap(CapPick c) {
+    ownedCaps.add(c);
+    capPick = c;
+    _changed();
+  }
+
+  void selectCap(CapPick c) {
+    if (!ownedCaps.contains(c)) return;
+    capPick = c;
+    _changed();
+  }
+
+  /// 11차: 물줄기 효과 사기·고르기
+  bool buyTrail(PourTrail t) {
+    if (ownedTrails.contains(t) || coins < t.price) return false;
+    coins -= t.price;
+    ownedTrails.add(t);
+    trail = t;
+    _changed();
+    return true;
+  }
+
+  void unlockTrail(PourTrail t) {
+    ownedTrails.add(t);
+    trail = t;
+    _changed();
+  }
+
+  void selectTrail(PourTrail t) {
+    if (!ownedTrails.contains(t)) return;
+    trail = t;
+    _changed();
+  }
+
+  /// 11차: 아이템 사기 (코인으로 쿠폰·힌트 묶음)
+  bool buyItem(ShopItem item) {
+    if (coins < item.price) return false;
+    coins -= item.price;
+    switch (item) {
+      case ShopItem.hint1:
+        hintTokens += 1;
+      case ShopItem.hint5:
+        hintTokens += 5;
+      case ShopItem.bottle3:
+        bottleCoupons += 3;
+      case ShopItem.undo5:
+        undoCoupons += 5;
+    }
+    _changed();
+    return true;
+  }
+
+  /// 지금 가진 개수 (상점 카드에 보여 줌)
+  int itemCount(ShopItem item) => switch (item) {
+        ShopItem.hint1 || ShopItem.hint5 => hintTokens,
+        ShopItem.bottle3 => bottleCoupons,
+        ShopItem.undo5 => undoCoupons,
+      };
+
+  bool useBottleCoupon() {
+    if (bottleCoupons <= 0) return false;
+    bottleCoupons--;
+    _changed();
+    return true;
+  }
+
+  bool useUndoCoupon() {
+    if (undoCoupons <= 0) return false;
+    undoCoupons--;
     _changed();
     return true;
   }
@@ -688,6 +815,12 @@ class GameData extends ChangeNotifier {
     notifOn = true;
     notifAsked = true; // 테스트 중엔 알림 안내 창을 띄우지 않음
     timeAttackBest = 0;
+    ownedCaps = {CapPick.auto};
+    capPick = CapPick.auto;
+    ownedTrails = {PourTrail.none};
+    trail = PourTrail.none;
+    bottleCoupons = 0;
+    undoCoupons = 0;
     pourSpeed = 2; // 예전 테스트는 9차 '보통' 속도 기준 (10차의 '빠르게'와 같음, 앱 기본값은 '느리게')
   }
 }
