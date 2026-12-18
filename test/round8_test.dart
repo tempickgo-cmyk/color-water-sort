@@ -34,7 +34,7 @@ Future<void> _pour(WidgetTester tester, int a, int b) async {
   await tester.tap(find.byKey(ValueKey('bottle_$a')));
   await tester.pump(const Duration(milliseconds: 120));
   await tester.tap(find.byKey(ValueKey('bottle_$b')));
-  for (int f = 0; f < 60; f++) {
+  for (int f = 0; f < 110; f++) {
     await tester.pump(const Duration(milliseconds: 100));
     if (f > 4 && find.byKey(const ValueKey('pour_overlay')).evaluate().isEmpty) break;
   }
@@ -48,11 +48,12 @@ Future<void> _solve(WidgetTester tester, List<BottleModel> level) async {
     await _pour(tester, path[k], path[k + 1]);
     expect(tester.takeException(), isNull);
   }
-  await _settle(tester, frames: 55); // 큰 병 폭죽 연출까지 기다림
+  await _settle(tester, frames: 95); // 12차 보석 꺼내기까지. 큰 병 폭죽 연출까지 기다림
 }
 
 Future<void> _playLevel(WidgetTester tester, int level) async {
   GameData.instance.setLevel(level);
+  GameData.instance.setPourSpeed(2); // 12차: 느리게가 길어져서 화면 풀이 테스트는 빠르게로
   await tester.pumpWidget(const ColorWaterSortApp(adsEnabled: false));
   await tester.pump();
   await tester.tap(find.byKey(const ValueKey('play_button')));

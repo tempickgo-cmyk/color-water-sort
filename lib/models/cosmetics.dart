@@ -17,7 +17,18 @@ enum BottleSkin {
   bell('종 병', 340),
   lantern('등불 병', 520),
   rocket('로켓 병', 620),
-  crystal('크리스탈 병', 780);
+  crystal('크리스탈 병', 780),
+  // 12차: 새 병 디자인 10종 (일반 3, 희귀 3, 영웅 2, 전설 2)
+  pear('서양배 병', 260),
+  milk('우유병', 300),
+  cloud('구름 병', 340),
+  snowman('눈사람 병', 420),
+  tower('성탑 병', 480),
+  pumpkin('호박 병', 540),
+  perfume('향수병', 600),
+  moon('달빛 병', 640),
+  phoenix('불사조 병', 850),
+  planet('행성 구슬병', 950);
 
   const BottleSkin(this.label, this.price);
   final String label;
@@ -25,10 +36,18 @@ enum BottleSkin {
 
   /// 완성됐을 때 닫히는 마개 모양
   CapStyle get cap => switch (this) {
-        BottleSkin.diamond || BottleSkin.hourglass || BottleSkin.crystal || BottleSkin.lantern => CapStyle.golden,
+        BottleSkin.diamond ||
+        BottleSkin.hourglass ||
+        BottleSkin.crystal ||
+        BottleSkin.lantern ||
+        BottleSkin.tower ||
+        BottleSkin.planet =>
+          CapStyle.golden,
         BottleSkin.heart => CapStyle.heart,
-        BottleSkin.star => CapStyle.star,
-        BottleSkin.potion => CapStyle.gem,
+        BottleSkin.star || BottleSkin.moon => CapStyle.star,
+        BottleSkin.potion || BottleSkin.perfume => CapStyle.gem,
+        BottleSkin.pumpkin || BottleSkin.pear => CapStyle.flower,
+        BottleSkin.phoenix => CapStyle.crown,
         _ => CapStyle.cork,
       };
 

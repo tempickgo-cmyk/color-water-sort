@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'cosmetics.dart';
+import 'gems.dart';
 import 'missions.dart';
 
 /// 진행도·코인·스킨·테마·설정을 기기에 저장하고 화면들에 알려 주는 저장소
@@ -25,6 +26,7 @@ class GameData extends ChangeNotifier {
   static const _kTreasures = 'water_sort_treasures';
   // 6차
   static const _kTreasureCounts = 'water_sort_treasure_counts';
+  static const _kGems = 'water_sort_gems';
   static const _kClaimedSets = 'water_sort_claimed_sets';
   static const _kChallengeDate = 'water_sort_challenge_date';
   static const _kChallengeWins = 'water_sort_challenge_wins';
@@ -44,6 +46,7 @@ class GameData extends ChangeNotifier {
   static const _kNotif = 'water_sort_notif_on';
   static const _kNotifAsked = 'water_sort_notif_asked';
   static const _kPourSpeed = 'water_sort_pour_speed';
+  static const _kPourSpeedReset12 = 'water_sort_pour_speed_reset12';
   static const _kTaBest = 'water_sort_time_attack_best';
   // 11차
   static const _kCaps = 'water_sort_owned_caps';
@@ -90,6 +93,19 @@ class GameData extends ChangeNotifier {
 
   /// 색(보물 종류)별로 모은 수
   List<int> treasureCounts = List.filled(treasureColors, 0);
+
+  /// 12차: 스테이지 보석 수집 (보석 id → 꺼낸 횟수)
+  Map<String, int> gemCounts = {};
+
+  /// 한 보석의 여섯 가지 모양을 다 모으면 받는 코인
+  static const int gemRowBonus = 150;
+
+  int get gemsFound => gemCounts.length;
+
+  /// 날짜마다 바뀌는 번호 (오늘의 도전 보석)
+  int get dayNumber => now().difference(DateTime(2026)).inDays.abs() + 1;
+  int gemCount(StageGem g) => gemCounts[g.id] ?? 0;
+  int gemCutsOf(GemKind k) => GemCut.values.where((c) => gemCounts.containsKey(StageGem(k, c).id)).length;
 
   /// 보상을 받은 도감 세트 id
   Set<String> claimedSets = {};
@@ -173,6 +189,11 @@ class GameData extends ChangeNotifier {
       dailyDate = p.getString(_kDailyDate) ?? '';
       dailyStreak = p.getInt(_kDailyStreak) ?? 0;
       treasures = p.getInt(_kTreasures) ?? 0;
+      gemCounts = {
+        for (final e in p.getStringList(_kGems) ?? const <String>[])
+          if (e.contains(':') && StageGem.fromId(e.split(':').first) != null)
+            e.split(':').first: math.max(1, int.tryParse(e.split(':').last) ?? 1)
+      };
       final counts = p.getStringList(_kTreasureCounts) ?? const [];
       treasureCounts =
           List.generate(treasureColors, (i) => i < counts.length ? math.max(0, int.tryParse(counts[i]) ?? 0) : 0);
@@ -197,6 +218,12 @@ class GameData extends ChangeNotifier {
       tutorialDone = (p.getBool(_kTutorial) ?? false) || (p.getInt(_kLevel) ?? 1) > 1;
       notifOn = p.getBool(_kNotif) ?? true;
       pourSpeed = (p.getInt(_kPourSpeed) ?? 0).clamp(0, 2);
+      // 12차: 예전 판에서 저장된 붓기 속도가 남아 있으면 한 번만 '느리게'로 되돌림
+      if (!(p.getBool(_kPourSpeedReset12) ?? false)) {
+        pourSpeed = 0;
+        await p.setBool(_kPourSpeedReset12, true);
+        await p.setInt(_kPourSpeed, 0);
+      }
       timeAttackBest = math.max(0, p.getInt(_kTaBest) ?? 0);
       notifAsked = p.getBool(_kNotifAsked) ?? false;
       ownedCaps = {
@@ -274,6 +301,7 @@ class GameData extends ChangeNotifier {
     await p.setInt(_kDailyStreak, dailyStreak);
     await p.setInt(_kTreasures, treasures);
     await p.setStringList(_kTreasureCounts, treasureCounts.map((e) => '$e').toList());
+    await p.setStringList(_kGems, [for (final e in gemCounts.entries) '${e.key}:${e.value}']);
     await p.setStringList(_kClaimedSets, claimedSets.toList());
     await p.setString(_kChallengeDate, challengeDate);
     await p.setInt(_kChallengeWins, challengeWins);
@@ -353,6 +381,16 @@ class GameData extends ChangeNotifier {
     if (n == 0) return;
     treasures += n;
     _changed();
+  }
+
+  /// 12차: 큰 병에서 꺼낸 보석을 보석 상자에 넣음. (처음 얻은 보석인지, 이번에 한 보석의 모양을 다 모았는지)
+  (bool, bool) collectGem(StageGem g) {
+    final isNew = !gemCounts.containsKey(g.id);
+    gemCounts[g.id] = (gemCounts[g.id] ?? 0) + 1;
+    final rowDone = isNew && gemCutsOf(g.kind) == GemCut.values.length;
+    if (rowDone) coins += gemRowBonus;
+    _changed();
+    return (isNew, rowDone);
   }
 
   bool canClaimSet(TreasureSet set) => !claimedSets.contains(set.id) && set.progressOf(treasureCounts) >= 1;
@@ -797,6 +835,7 @@ class GameData extends ChangeNotifier {
     dailyStreak = 0;
     treasures = 0;
     treasureCounts = List.filled(treasureColors, 0);
+    gemCounts = {};
     claimedSets = {};
     challengeDate = '';
     challengeWins = 0;

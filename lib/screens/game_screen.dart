@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../models/bottle_model.dart';
 import '../models/cosmetics.dart';
+import '../models/gems.dart';
 import '../models/game_data.dart';
 import '../models/missions.dart';
 import '../models/world.dart';
@@ -19,6 +20,7 @@ import '../widgets/game_ui.dart';
 import '../widgets/obstacle_painter.dart';
 import '../widgets/shelf_painter.dart';
 import '../widgets/gadget_painter.dart';
+import '../widgets/gem_art.dart';
 import '../widgets/goal_vessel.dart';
 import '../widgets/region_background.dart';
 import '../widgets/skin_aura.dart';
@@ -139,14 +141,14 @@ class GameScreen extends StatefulWidget {
 }
 
 /// 붓기 시간. 설정의 붓기 속도(0 느리게·1 보통·2 빠르게)를 따름. 기본은 느리게.
-/// 10차: 한 단계씩 더 느리게.
-/// 느리게: 1칸 약 4.9초, 4칸 약 7.3초 (물줄기 2.7초~5.1초)
+/// 10차: 한 단계씩 더 느리게. 12차: '느리게'의 물줄기를 한 번 더 느리게.
+/// 느리게: 1칸 약 5.4초, 4칸 약 8.3초 (물줄기 3.25초~6.1초)
 /// 보통: 9차의 '느리게' (물줄기 1.6초~3초) / 빠르게: 9차의 '보통' (물줄기 0.9초~1.8초)
 class GameScreenTiming {
   static const speedNames = ['느리게', '보통', '빠르게'];
   static const _move = [1150, 820, 480]; // 들어 올려 옮기고 기울이기
-  static const _pourBase = [1900, 1100, 600]; // 물줄기 기본 시간
-  static const _pourPerUnit = [800, 475, 300]; // 한 칸마다 더하는 시간
+  static const _pourBase = [2300, 1100, 600]; // 물줄기 기본 시간
+  static const _pourPerUnit = [950, 475, 300]; // 한 칸마다 더하는 시간
   static const _back = [1000, 760, 460]; // 제자리로 돌아오기
 
   static int get speed => GameData.instance.pourSpeed.clamp(0, 2);
@@ -243,8 +245,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   // 힌트 표시 (출발 → 도착)
   (int, int)? _hint;
-  late final AnimationController _hintPulse =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+  late final AnimationController _hintPulse = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(milliseconds: 700));
 
   final GlobalKey _boardKey = GlobalKey();
   List<GlobalKey> _bottleKeys = [];
@@ -252,16 +254,30 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   late final AnimationController _pourCtrl;
   _Pour? _pour;
   bool _pourSoundPlayed = false;
+  bool _pourSoundStopped = false;
 
   // 코르크·파티클 효과용 시계
   late final Ticker _fxTicker;
   // 8차: 병 등급 이펙트 시계 (6초 한 바퀴)
-  late final AnimationController _aura = AnimationController(vsync: this, duration: const Duration(seconds: 6))
+  late final AnimationController _aura = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(seconds: 6))
     ..repeat();
   final ValueNotifier<Duration> _fxClock = ValueNotifier(Duration.zero);
 
   /// 10차: 가운데 큰 병이 다 차서 폭죽처럼 터지며 날아가기 시작한 때
   Duration? _goalLaunch;
+  // 12차: 큰 병 속 스테이지 보석. 병이 터지면 튀어나오고, 누르면(또는 잠시 뒤 저절로) 보석 상자로 들어감
+  Duration? _gemOutAt;
+  Duration? _gemTakeAt;
+  Completer<void>? _gemWait;
+  (StageGem, bool, bool)? _gotGem; // 보석, 처음 얻었는지, 한 보석의 모양을 다 모았는지
+  static const int _gemPopMs = 550;
+
+  /// 12차: 타임어택을 빼면 모든 판에 가운데 큰 병(목표 병)이 있음
+  bool get _goalOn => _spec.goal || (!_ta && _bottles.length >= 6);
+
+  /// 이 판의 보석 (오늘의 도전은 날짜마다)
+  StageGem get _stageGem => StageGem.forLevel(_daily ? _data.dayNumber : math.max(1, _level));
   static const int _goalChargeMs = 600;
   static const int _goalFlyMs = 900;
   Duration _fxBase = Duration.zero;
@@ -299,7 +315,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _pourCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1450))
+    // 12차: 휴대폰의 '애니메이션 줄이기·없애기' 설정(절전 모드가 켜기도 함)이 있으면 Flutter는 기본으로
+    // 애니메이션을 20배 빠르게 끝냄. 그러면 물 붓기가 순식간에 끝나고 소리만 길게 남았음.
+    // 게임 화면의 움직임은 설정과 상관없이 정해진 시간대로 흐르게 함 (preserve).
+    _pourCtrl = AnimationController(
+        vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(milliseconds: 1450))
       ..addListener(_onPourTick)
       ..addStatusListener((s) {
         if (s == AnimationStatus.completed) _finishPour();
@@ -336,6 +356,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    if (_pour != null) SoundManager.stopPour();
     _pourCtrl.dispose();
     _hintPulse.dispose();
     _fxTicker.dispose();
@@ -640,6 +661,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _launched.clear();
     _landedAt.clear();
     _goalLaunch = null;
+    _gemOutAt = null;
+    _gemTakeAt = null;
+    _gemWait = null;
+    _gotGem = null;
     _texts.clear();
     _combo = 0;
     _lastCompleteMove = -10;
@@ -764,7 +789,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final inRow = math.min(perRow, n - row * perRow);
     final width = perRow * _slotW;
     var x = (width - inRow * _slotW) / 2 + col * _slotW + (_slotW - BottleGeom.width) / 2;
-    var y = _topMargin + row * _rowH + (_spec.goal && row >= 1 ? _goalBand : 0);
+    var y = _topMargin + row * _rowH + (_goalOn && row >= 1 ? _goalBand : 0);
     if (_spec.scatter) {
       // 줄을 맞추지 않고 지그재그로 흩어 놓음
       x += 9 * math.sin(i * 2.3 + 0.7);
@@ -776,7 +801,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   Size _boardSize(int n) {
     final rows = _rowCount(n);
     return Size(
-        _perRow(n) * _slotW, _topMargin + rows * _rowH - 40 + (_spec.goal ? _goalBand : 0) + (_spec.scatter ? 70 : 0));
+        _perRow(n) * _slotW, _topMargin + rows * _rowH - 40 + (_goalOn ? _goalBand : 0) + (_spec.scatter ? 70 : 0));
   }
 
   /// 목표 병 자리 (보드 좌표, 왼쪽 위)
@@ -809,6 +834,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
     _history.add([for (final b in _bottles) b.clone()]);
     _pourSoundPlayed = false;
+    _pourSoundStopped = false;
     _splashDone = false;
     _dripPlayed = false;
     final pourMs = pourMsFor(amount);
@@ -838,6 +864,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   void _onPourTick() {
+    // 12차: 물줄기가 끊기는 순간 붓는 소리도 함께 멈춤 (소리가 물보다 길게 남지 않게)
+    if (_pour != null && _pourSoundPlayed && !_pourSoundStopped && _pourCtrl.value >= _pourEnd) {
+      _pourSoundStopped = true;
+      SoundManager.stopPour();
+    }
     if (_pour != null && !_pourSoundPlayed && _pourCtrl.value >= _moveEnd) {
       _pourSoundPlayed = true;
       SoundManager.playPour(_pour!.amount, GameScreenTiming.speed);
@@ -929,6 +960,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final source = _bottles[p.from];
     final hiddenBefore = source.hidden;
     final before = [for (final b in _bottles) _Obs.of(b)];
+    if (!_pourSoundStopped) {
+      _pourSoundStopped = true;
+      SoundManager.stopPour();
+    }
     final result = BottleModel.move(_bottles, p.from, p.to);
     _moves++;
     setState(() => _pour = null);
@@ -1082,14 +1117,23 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final landing = _landedAt.values.any((s) => now - s < const Duration(milliseconds: 600));
     final unblocking = _unblocked.values.any((u) => now - u.$1 < _unblockDuration);
     final launching = _goalLaunch != null && now - _goalLaunch! < const Duration(milliseconds: 2200);
-    if (_bursts.isEmpty && !corksRunning && !flying && !landing && !unblocking && !launching && _texts.isEmpty) {
+    final gemMoving =
+        _gemOutAt != null && (_gemTakeAt == null || now - _gemTakeAt! < const Duration(milliseconds: 700));
+    if (_bursts.isEmpty &&
+        !corksRunning &&
+        !flying &&
+        !landing &&
+        !unblocking &&
+        !launching &&
+        !gemMoving &&
+        _texts.isEmpty) {
       _fxTicker.stop();
     }
   }
 
   /// 진열대 칸 가운데 (보드 좌표)
   Offset _treasureSlotCenter(int k) {
-    if (_spec.goal) return _goalTopLeft + Offset(GoalVesselPainter.size.width / 2, 20);
+    if (_goalOn) return _goalTopLeft + Offset(GoalVesselPainter.size.width / 2, 20);
     final width = _boardSize(_bottles.length).width;
     final m = math.max(1, _treasureSlots);
     final cell = math.min(46.0, (width - 24) / m);
@@ -1159,7 +1203,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     await Future<void>.delayed(wait);
     if (!mounted) return;
-    if (_spec.goal) {
+    if (_goalOn) {
       await _launchGoal();
       if (!mounted) return;
     }
@@ -1197,7 +1241,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           stars: _itemsUsed == 0 ? 3 : (_itemsUsed <= 2 ? 2 : 1),
           canTriple: reward > 0,
           nextLabel: _daily ? '로비로' : null,
-          treasures: collected),
+          treasures: collected,
+          gem: _gotGem),
       transitionBuilder: (_, anim, __, child) => ScaleTransition(
         scale: CurvedAnimation(parent: anim, curve: Curves.elasticOut),
         child: FadeTransition(opacity: anim, child: child),
@@ -1819,13 +1864,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                   ),
                 ),
                 // 위쪽 보물 진열대 (목표 병 레벨은 가운데 큰 병)
-                if (!_spec.goal) _treasureShelf(size.width) else _goalVessel(),
+                if (!_goalOn) _treasureShelf(size.width) else _goalVessel(),
                 // 줄마다 유리 선반 (자유 배치는 병마다 작은 받침)
                 if (!_spec.scatter)
                   for (int row = 0; row < _rowCount(n); row++) _shelf(row, n)
                 else
                   for (int i = 0; i < n; i++) _stand(i, n),
                 for (int i = 0; i < n; i++) _bottleSlot(i, p, progress),
+                if (_gemOutAt != null) _gemOverlay(),
                 // 파이프
                 if (_bottles.any((b) => b.pipeNext >= 0))
                   Positioned.fill(
@@ -2069,6 +2115,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (!mounted) return;
     // 팡! 병 자리에서 크게 터짐
     final now = _fxClock.value;
+    setState(() => _gemOutAt = now); // 12차: 병 속 보석이 튀어나옴
     SoundManager.play(Sfx.jackpot);
     SoundManager.haptic(HapticKind.heavy);
     Future<void>.delayed(const Duration(milliseconds: 120), () => SoundManager.play(Sfx.whoosh));
@@ -2101,6 +2148,105 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     _startFx();
     await Future<void>.delayed(const Duration(milliseconds: 1250));
+    if (!mounted) return;
+    // 보석을 누르면 바로 꺼냄. 누르지 않으면 잠시 뒤 저절로 꺼냄
+    final wait = _gemWait = Completer<void>();
+    if (_gemTakeAt == null) {
+      await Future.any([wait.future, Future<void>.delayed(const Duration(milliseconds: 1700))]);
+    }
+    if (!mounted) return;
+    _takeGem();
+    await Future<void>.delayed(const Duration(milliseconds: 520));
+  }
+
+  Offset get _gemHome => _goalTopLeft + Offset(GoalVesselPainter.size.width / 2 + 26, GoalVesselPainter.gemY);
+  Offset get _gemHover => _goalTopLeft + Offset(GoalVesselPainter.size.width / 2, 40);
+
+  /// 보석을 꺼내 보석 상자에 넣음 (한 판에 한 번)
+  void _takeGem() {
+    if (_gemOutAt == null || _gemTakeAt != null) return;
+    final now = _fxClock.value;
+    final gem = _stageGem;
+    final (isNew, rowDone) = _data.collectGem(gem);
+    _gotGem = (gem, isNew, rowDone);
+    setState(() => _gemTakeAt = now);
+    SoundManager.play(Sfx.treasure);
+    SoundManager.haptic(HapticKind.medium);
+    _bursts.add(ParticleBurst.around(_gemHover, gem.kind.color, now, count: 30, speed: 220, seed: _level * 41));
+    _texts.add(_FloatText(
+        isNew ? '새 보석! ${gem.name}' : '${gem.name} 획득!', _gemHover.translate(0, 62), now, const Color(0xFFFFE082), 17));
+    if (rowDone) {
+      _texts.add(_FloatText('${gem.kind.label} 모양 6가지 완성! +${GameData.gemRowBonus}', _gemHover.translate(0, 88),
+          now + const Duration(milliseconds: 200), const Color(0xFF86EFAC), 15));
+    }
+    _startFx();
+    final w = _gemWait;
+    if (w != null && !w.isCompleted) w.complete();
+  }
+
+  /// 병에서 튀어나온 보석: 위로 톡 튀어올라 빙글 돌며 커지고, 누르면 반짝이며 사라짐
+  Widget _gemOverlay() {
+    final out = _gemOutAt!;
+    final now = _fxClock.value;
+    final t = (now - out).inMilliseconds.toDouble();
+    final gem = _stageGem;
+    final p = Curves.easeOutBack.transform((t / _gemPopMs).clamp(0.0, 1.0));
+    var pos = Offset.lerp(_gemHome, _gemHover, p)!;
+    var scale = 1 + 1.6 * p;
+    var opacity = 1.0;
+    var angle = (1 - p) * math.pi * 2;
+    if (t > _gemPopMs) {
+      pos = pos.translate(0, math.sin(t / 260) * 4);
+      scale += 0.06 * math.sin(t / 180);
+      angle = 0.12 * math.sin(t / 400);
+    }
+    final take = _gemTakeAt;
+    if (take != null) {
+      final u = ((now - take).inMilliseconds / 500).clamp(0.0, 1.0);
+      final e = Curves.easeInCubic.transform(u);
+      pos = pos.translate(0, -300 * e);
+      scale *= 1 - 0.55 * e;
+      opacity = 1 - u;
+      if (u >= 1) return const SizedBox.shrink();
+    }
+    const base = 44.0;
+    final size = base * scale;
+    final ready = t > _gemPopMs && take == null;
+    return Positioned(
+      key: const ValueKey('stage_gem'),
+      left: pos.dx - size / 2,
+      top: pos.dy - size / 2,
+      width: size,
+      height: size + (ready ? 30 : 0),
+      child: Opacity(
+        opacity: opacity,
+        child: GestureDetector(
+          key: const ValueKey('stage_gem_tap'),
+          behavior: HitTestBehavior.opaque,
+          onTap: ready ? _takeGem : null,
+          child: Column(
+            children: [
+              Transform.rotate(
+                angle: angle,
+                child: CustomPaint(
+                    size: Size.square(size), painter: GemPainter(gem, t: now.inMilliseconds / 1000, glow: 1)),
+              ),
+              if (ready)
+                const SizedBox(
+                  height: 30,
+                  child: FittedBox(
+                    child: Text('톡! 눌러서 꺼내기',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            shadows: [Shadow(color: Colors.black54, blurRadius: 4)])),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// 가운데 큰 목표 병: 완성된 색이 날아와 모이고 퐁이가 떠오름
@@ -2132,6 +2278,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               accent: regionForLevel(_level).accent,
               colors: [for (final i in landed) _bottles[i].layers.first],
               slots: math.max(1, _treasureSlots),
+              gem: _gemOutAt == null && !_ta ? _stageGem : null,
               level: level / math.max(1, _treasureSlots),
               clock: now.inMilliseconds / 1000,
             ),
@@ -2419,6 +2566,7 @@ class _ClearDialog extends StatelessWidget {
   final bool canTriple; // 받은 코인이 있을 때만 3배 버튼
   final String? nextLabel;
   final String? extra; // 보스 보상 같은 추가 안내
+  final (StageGem, bool, bool)? gem; // 12차: 이번 판에 꺼낸 보석
   const _ClearDialog(
       {required this.level,
       required this.reward,
@@ -2428,7 +2576,8 @@ class _ClearDialog extends StatelessWidget {
       this.title,
       this.canTriple = true,
       this.nextLabel,
-      this.extra});
+      this.extra,
+      this.gem});
 
   /// 별이 하나씩 튀어나오는 연출
   Widget _star(int index, double size) {
@@ -2464,7 +2613,9 @@ class _ClearDialog extends StatelessWidget {
           child: GlassPanel(
             color: data.theme.panel,
             padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
-            child: Column(
+            // 12차: 보석 줄이 더해져 작은 화면에서 넘치지 않게 스크롤
+            child: SingleChildScrollView(
+                child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
@@ -2494,6 +2645,35 @@ class _ClearDialog extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 14, fontWeight: FontWeight.w800)),
                   ),
+                if (gem != null) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    key: const ValueKey('clear_gem'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GemIcon(gem: gem!.$1, size: 44, glow: 0.8),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('${gem!.$1.name} 보석을 꺼냈어요',
+                                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
+                            Text(
+                                gem!.$3
+                                    ? '${gem!.$1.kind.label} 6가지 완성! +${GameData.gemRowBonus}코인'
+                                    : (gem!.$2 ? '새 보석! 보물 도감에 들어갔어요' : '보물 도감에 하나 더 모였어요'),
+                                style: TextStyle(
+                                    color: gem!.$2 ? const Color(0xFF86EFAC) : Colors.white60,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 if (treasures.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text('보물 ${treasures.length}개 수집!',
@@ -2578,7 +2758,7 @@ class _ClearDialog extends StatelessWidget {
                       style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
                 ),
               ],
-            ),
+            )),
           ),
         ),
       ),

@@ -62,7 +62,7 @@ class SoundManager with WidgetsBindingObserver {
   static bool skipPlugin = false;
 
   static const String musicFile = 'bgm.mp3';
-  static const double musicVolume = 0.24; // 11차: 효과음보다 한 발 뒤로
+  static const double musicVolume = 0.20; // 12차: 피아노 독주, 더 작고 차분하게
 
   static bool _initialized = false;
   static bool _pluginOk = false;
@@ -145,6 +145,24 @@ class SoundManager with WidgetsBindingObserver {
       [Sfx.pourFast1, Sfx.pourFast2, Sfx.pourFast3, Sfx.pourFast4],
     ];
     return play(sets[speed.clamp(0, 2)][units.clamp(1, 4) - 1]);
+  }
+
+  static const _pourSounds = [
+    Sfx.pourSlow1, Sfx.pourSlow2, Sfx.pourSlow3, Sfx.pourSlow4, //
+    Sfx.pour, Sfx.pour2, Sfx.pour3, Sfx.pour4, //
+    Sfx.pourFast1, Sfx.pourFast2, Sfx.pourFast3, Sfx.pourFast4,
+  ];
+
+  /// 12차: 물줄기가 끊기면 붓는 소리를 바로 멈춤
+  static Future<void> stopPour() async {
+    if (skipPlugin || !_pluginOk) return;
+    for (final s in _pourSounds) {
+      final player = _players[s];
+      if (player == null || !_ready.contains(s)) continue;
+      try {
+        await player.stop();
+      } catch (_) {}
+    }
   }
 
   static Future<void> playOneOf(List<Sfx> options) {

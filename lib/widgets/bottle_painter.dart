@@ -176,6 +176,12 @@ class _SkinShape {
         BottleSkin.potion => 104,
         BottleSkin.gourd => 64,
         BottleSkin.vase => 40,
+        // 12차: 목이 긴 병은 몸통 위까지만 채워 색이 잘 보이게
+        BottleSkin.snowman => 44,
+        BottleSkin.pumpkin => 100,
+        BottleSkin.moon => 84,
+        BottleSkin.planet => 70,
+        BottleSkin.perfume => 36,
         _ => BottleGeom.fillTopY,
       };
   final Map<String, List<double>> _uprightCache = {};
@@ -198,6 +204,16 @@ class _SkinShape {
         BottleSkin.lantern => 28,
         BottleSkin.rocket => 28,
         BottleSkin.crystal => 30,
+        BottleSkin.pear => 24,
+        BottleSkin.milk => 28,
+        BottleSkin.cloud => 28,
+        BottleSkin.snowman => 24,
+        BottleSkin.tower => 28,
+        BottleSkin.pumpkin => 22,
+        BottleSkin.perfume => 20,
+        BottleSkin.moon => 26,
+        BottleSkin.phoenix => 26,
+        BottleSkin.planet => 26,
       };
 
   /// 붓는 쪽 입구 끝(병 기준 좌표)
@@ -391,6 +407,88 @@ class _SkinShape {
           if (y < 166) return 27 - 9 * (y - 140) / 26;
           return 18 - 6 * (y - 166) / 10;
         }, top, h - 2, i);
+      case BottleSkin.pear:
+        // 12차: 서양배. 가는 목 + 살짝 부푼 윗부분 + 크고 둥근 아랫부분
+        return _revolve((y) {
+          if (y < 30) return 11.0;
+          final up = 11 + 9 * math.sin(math.pi / 2 * ((y - 30) / 58).clamp(0.0, 1.0));
+          final low = math.sqrt(math.max(0.0, 27 * 27 - (y - 145) * (y - 145)));
+          return math.max(up * (y > 150 ? 0 : 1), low).clamp(1.5, 30.0);
+        }, top, h - 6, i);
+      case BottleSkin.milk:
+        // 12차: 우유병. 둥근 어깨 + 곧은 몸통 + 둥근 바닥
+        return _revolve((y) {
+          if (y < 30) return 13.0;
+          if (y < 52) return 13 + 12 * Curves.easeInOut.transform((y - 30) / 22);
+          if (y < 166) return 25.0;
+          final u = (y - 166) / 10;
+          return 25 - 5 * u * u;
+        }, top, h - 2, i);
+      case BottleSkin.cloud:
+        // 12차: 구름 병. 몽글몽글한 옆선
+        return _revolve((y) {
+          if (y < 28) return 13.0;
+          if (y < 44) return 13 + 9 * Curves.easeOut.transform((y - 28) / 16);
+          final bump = 4.5 * math.sin(math.pi * ((y - 44) / 22)).abs();
+          if (y < 166) return 21.5 + bump;
+          final u = (y - 166) / 10;
+          return 21.5 + bump * (1 - u) - 5 * u * u;
+        }, top, h - 2, i);
+      case BottleSkin.snowman:
+        // 12차: 눈사람 병. 작은 머리, 가운데 몸, 큰 아래 몸
+        return _revolve((y) {
+          double ball(double cy, double r) => math.sqrt(math.max(0.0, r * r - (y - cy) * (y - cy)));
+          if (y < 34) return 11.0;
+          return math.max(12.0, math.max(ball(54, 17), math.max(ball(96, 21.5), ball(146, 27))));
+        }, top, h - 5, i);
+      case BottleSkin.tower:
+        // 12차: 성탑 병. 넓은 성벽 머리 + 한 단 좁아지는 탑 몸통
+        return _revolve((y) {
+          if (y < 26) return 13.0;
+          if (y < 31) return 13 + 14 * Curves.easeOut.transform((y - 26) / 5);
+          if (y < 48) return 27.0;
+          if (y < 54) return 27 - 4 * Curves.easeInOut.transform((y - 48) / 6);
+          return 23 + 3 * (y - 54) / 122;
+        }, top, h - 2, i);
+      case BottleSkin.pumpkin:
+        // 12차: 호박 병. 꼭지 같은 목 + 넓적하고 둥근 몸
+        return _revolve((y) {
+          final dy = (y - 137) / 40;
+          return math.max(10.0, 27.5 * math.pow(math.max(0.0, 1 - dy * dy), 0.42).toDouble());
+        }, top, h - 2, i);
+      case BottleSkin.perfume:
+        // 12차: 향수병. 아주 가는 목 + 넓고 평평한 어깨 + 모서리를 깎은 네모 몸통
+        return _revolve((y) {
+          if (y < 30) return 9.0;
+          if (y < 40) return 9 + 18 * Curves.easeOut.transform((y - 30) / 10);
+          if (y < 160) return 27.0;
+          return 27 - 6 * (y - 160) / 16;
+        }, top, h - 2, i);
+      case BottleSkin.moon:
+        // 12차: 달빛 병. 긴 목 + 둥근 달 같은 몸
+        // 아래가 평평하고 위가 둥근 반달 지붕 모양
+        return _revolve((y) {
+          final dy = (176 - y) / 98;
+          final dome = 27 * math.sqrt(math.max(0.0, 1 - dy * dy));
+          final foot = y > 170 ? 4 * math.pow((y - 170) / 6, 2).toDouble() : 0.0;
+          return math.max(12.0, dome - foot);
+        }, top, h - 2, i);
+      case BottleSkin.phoenix:
+        // 12차: 불사조 병. 불꽃처럼 일렁이며 아래로 넓어지는 몸
+        return _revolve((y) {
+          if (y < 26) return 13.0;
+          final u = ((y - 26) / 150).clamp(0.0, 1.0);
+          final flame = 13 + 13 * math.pow(u, 0.55).toDouble() + 2.6 * math.sin(u * math.pi * 5) * (1 - u);
+          if (y < 164) return flame;
+          final v = (y - 164) / 12;
+          return flame - 7 * v * v;
+        }, top, h - 2, i);
+      case BottleSkin.planet:
+        // 12차: 행성 구슬병. 긴 목 + 큰 구슬 몸
+        return _revolve((y) {
+          final dy = (y - 124) / 52;
+          return math.max(12.0, 27.5 * math.sqrt(math.max(0.0, 1 - dy * dy)));
+        }, top, h - 3, i);
     }
   }
 
@@ -1067,6 +1165,153 @@ class BottleRenderer {
       case BottleSkin.crystal:
         _sparkle(canvas, const Offset(w / 2 + 12, 60), 4.0, Colors.white.withValues(alpha: 0.8));
         _sparkle(canvas, const Offset(w / 2 - 13, 150), 2.8, Colors.white.withValues(alpha: 0.6));
+      case BottleSkin.pear:
+        // 꼭지와 잎사귀
+        final stem = Paint()
+          ..color = const Color(0xFF7C4A1E)
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(const Offset(w / 2 + 8, 34), const Offset(w / 2 + 13, 28), stem);
+        final leaf = Path()
+          ..moveTo(w / 2 + 13, 28)
+          ..quadraticBezierTo(w / 2 + 24, 20, w / 2 + 25, 30)
+          ..quadraticBezierTo(w / 2 + 18, 34, w / 2 + 13, 28)
+          ..close();
+        canvas.drawPath(leaf, Paint()..color = const Color(0xFF22C55E).withValues(alpha: 0.9));
+        _sparkle(canvas, const Offset(w / 2 - 12, 146), 3.0, Colors.white.withValues(alpha: 0.6));
+      case BottleSkin.milk:
+        // 하늘색 띠 두 줄
+        final band = Paint()
+          ..color = const Color(0xFF60A5FA).withValues(alpha: 0.75)
+          ..strokeWidth = 2.2;
+        canvas.drawLine(const Offset(w / 2 - 22, 70), const Offset(w / 2 + 22, 70), band);
+        canvas.drawLine(const Offset(w / 2 - 22, 75), const Offset(w / 2 + 22, 75), band..strokeWidth = 1.2);
+      case BottleSkin.cloud:
+        _sparkle(canvas, const Offset(w / 2 + 11, 62), 3.0, Colors.white.withValues(alpha: 0.7));
+        _sparkle(canvas, const Offset(w / 2 - 10, 120), 2.4, Colors.white.withValues(alpha: 0.55));
+      case BottleSkin.snowman:
+        // 빨간 목도리와 단추
+        final scarf = RRect.fromRectAndRadius(
+            Rect.fromCenter(center: const Offset(w / 2, 73), width: 28, height: 5), const Radius.circular(2.5));
+        canvas.drawRRect(scarf, Paint()..color = const Color(0xFFE11D48).withValues(alpha: 0.9));
+        final tail = Path()
+          ..moveTo(w / 2 + 8, 74)
+          ..lineTo(w / 2 + 14, 90)
+          ..lineTo(w / 2 + 9, 91)
+          ..lineTo(w / 2 + 5, 75)
+          ..close();
+        canvas.drawPath(tail, Paint()..color = const Color(0xFFBE123C).withValues(alpha: 0.9));
+        for (final y in [90.0, 102.0]) {
+          canvas.drawCircle(Offset(w / 2, y), 1.8, Paint()..color = const Color(0xFF1E293B).withValues(alpha: 0.6));
+        }
+      case BottleSkin.tower:
+        // 성벽 톱니와 벽돌 줄
+        final stone = Paint()..color = const Color(0xFFE2E8F0).withValues(alpha: 0.85);
+        for (int k = 0; k < 5; k++) {
+          canvas.drawRect(Rect.fromLTWH(w / 2 - 27 + k * 11.5, 23, 6, 7), stone);
+        }
+        final brick = Paint()
+          ..color = Colors.white.withValues(alpha: 0.28)
+          ..strokeWidth = 1;
+        for (double y = 70; y < 170; y += 16) {
+          canvas.drawLine(Offset(w / 2 - 21, y), Offset(w / 2 + 21, y), brick);
+        }
+        final r = Rect.fromCenter(center: const Offset(w / 2, 48), width: 54, height: 3);
+        canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.5)), _goldPaint(r));
+      case BottleSkin.pumpkin:
+        // 세로 골과 초록 덩굴
+        final rib = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.3
+          ..color = Colors.white.withValues(alpha: 0.32);
+        for (final k in [-0.55, 0.0, 0.55]) {
+          final x = w / 2 + k * 27;
+          canvas.drawPath(
+              Path()
+                ..moveTo(w / 2 + k * 10, 104)
+                ..quadraticBezierTo(x + k * 6, 138, w / 2 + k * 10, 173),
+              rib);
+        }
+        final vine = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFF16A34A);
+        canvas.drawPath(
+            Path()
+              ..moveTo(w / 2 + 9, 92)
+              ..cubicTo(w / 2 + 18, 90, w / 2 + 16, 80, w / 2 + 22, 78),
+            vine);
+        final leaf = Path()
+          ..moveTo(w / 2 - 9, 94)
+          ..quadraticBezierTo(w / 2 - 22, 84, w / 2 - 24, 96)
+          ..quadraticBezierTo(w / 2 - 16, 100, w / 2 - 9, 94)
+          ..close();
+        canvas.drawPath(leaf, Paint()..color = const Color(0xFF22C55E).withValues(alpha: 0.9));
+      case BottleSkin.perfume:
+        // 금 목걸이 띠 + 깎은 면 + 반짝이
+        final r = Rect.fromCenter(center: const Offset(w / 2, 31), width: 22, height: 3.2);
+        canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(1.6)), _goldPaint(r));
+        final facet = Paint()
+          ..strokeWidth = 1
+          ..color = Colors.white.withValues(alpha: 0.35);
+        canvas.drawLine(const Offset(w / 2 - 22, 44), const Offset(w / 2 - 14, 60), facet);
+        canvas.drawLine(const Offset(w / 2 + 22, 44), const Offset(w / 2 + 14, 60), facet);
+        canvas.drawLine(const Offset(w / 2 - 22, 158), const Offset(w / 2 - 14, 168), facet);
+        canvas.drawLine(const Offset(w / 2 + 22, 158), const Offset(w / 2 + 14, 168), facet);
+        _sparkle(canvas, const Offset(w / 2 + 12, 80), 4.0, Colors.white.withValues(alpha: 0.8));
+      case BottleSkin.moon:
+        // 금빛 초승달과 작은 별
+        final moon = Path()
+          ..addOval(Rect.fromCircle(center: const Offset(w / 2 - 8, 128), radius: 9))
+          ..fillType = PathFillType.evenOdd;
+        final cut = Path()..addOval(Rect.fromCircle(center: const Offset(w / 2 - 4, 125), radius: 8));
+        final crescent = Path.combine(PathOperation.difference, moon, cut);
+        canvas.drawPath(crescent, _goldPaint(const Rect.fromLTWH(w / 2 - 17, 119, 18, 18)));
+        _sparkle(canvas, const Offset(w / 2 + 10, 116), 3.2, const Color(0xFFFFF7CC));
+        _sparkle(canvas, const Offset(w / 2 + 6, 156), 2.4, Colors.white.withValues(alpha: 0.7));
+      case BottleSkin.phoenix:
+        // 불꽃 깃털 무늬 (양옆) + 금빛 소용돌이
+        final flame = Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [Color(0xFFF97316), Color(0xFFFACC15), Color(0x00FACC15)],
+          ).createShader(const Rect.fromLTWH(0, 90, w, 80));
+        for (final s in [-1.0, 1.0]) {
+          canvas.drawPath(
+              Path()
+                ..moveTo(w / 2 + s * 22, 168)
+                ..quadraticBezierTo(w / 2 + s * 28, 130, w / 2 + s * 14, 96)
+                ..quadraticBezierTo(w / 2 + s * 20, 132, w / 2 + s * 14, 168)
+                ..close(),
+              flame);
+        }
+        final swirl = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFFFFD54F).withValues(alpha: 0.9);
+        canvas.drawPath(
+            Path()
+              ..moveTo(w / 2 - 8, 60)
+              ..cubicTo(w / 2 - 2, 50, w / 2 + 10, 56, w / 2 + 4, 66)
+              ..cubicTo(w / 2, 72, w / 2 - 6, 66, w / 2, 62),
+            swirl);
+      case BottleSkin.planet:
+        // 금빛 고리와 작은 위성
+        final ring = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..shader = const LinearGradient(colors: _gold, stops: [0, 0.4, 0.7, 1])
+              .createShader(const Rect.fromLTWH(-6, 110, w + 12, 28));
+        canvas.save();
+        canvas.translate(w / 2, 126);
+        canvas.rotate(-0.22);
+        canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: w + 14, height: 16), ring);
+        canvas.restore();
+        canvas.drawCircle(const Offset(w / 2 + 19, 84), 3.2, Paint()..color = const Color(0xFFE2E8F0));
+        _sparkle(canvas, const Offset(w / 2 - 12, 100), 3.4, Colors.white.withValues(alpha: 0.75));
       default:
         break;
     }

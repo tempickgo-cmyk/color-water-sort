@@ -175,6 +175,8 @@ class _Rules {
       ([for (int i = 0; i < s.b.length; i++) '${s.b[i].join('.')}~${s.st[i]}${special[i] ? '#$i' : ''}']..sort())
           .join('|');
 
+  static bool _done(List<int> b) => b.length == _cap && b.every((c) => c == b.first);
+
   bool _blocked(int st) => _lockOf(st) >= 0 || _frozenOf(st) > 0 || _chainOf(st) > 0;
 
   bool _accepts(_State s, int k, int color) {
@@ -188,6 +190,8 @@ class _Rules {
     final src = s.b[a];
     if (src.isEmpty || _blocked(s.st[a]) || _rockOf(s.st[a]) > 0) return const [];
     if (_blocked(s.st[to]) || capped[to]) return const [];
+    // 12차: 완성된 병(깔때기 포함)은 화면에서 사라지므로 붓는 곳으로 쓰지 않음
+    if (_done(s.b[to]) || _done(src)) return const [];
     final color = src.last;
     var left = HintSolver._topRun(src);
     final out = <(int, int)>[];

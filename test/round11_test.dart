@@ -31,7 +31,7 @@ Future<void> _pour(WidgetTester tester, int a, int b) async {
   await tester.tap(find.byKey(ValueKey('bottle_$a')));
   await tester.pump(const Duration(milliseconds: 120));
   await tester.tap(find.byKey(ValueKey('bottle_$b')));
-  for (int f = 0; f < 60; f++) {
+  for (int f = 0; f < 110; f++) {
     await tester.pump(const Duration(milliseconds: 100));
     if (f > 4 && find.byKey(const ValueKey('pour_overlay')).evaluate().isEmpty) break;
   }
@@ -78,10 +78,11 @@ void main() {
   });
 
   test('11차 초반 병: 1레벨부터 4색(6병), 레벨이 오를수록 늘고 모두 풀림', () {
-    expect(LevelGenerator.colorCountFor(1), 4);
-    expect(LevelGenerator.colorCountFor(2), 5);
-    expect(LevelGenerator.colorCountFor(5), 6);
-    expect(LevelGenerator.colorCountFor(10), 7);
+    // 12차에 다시 늘림 (round12_test)
+    expect(LevelGenerator.colorCountFor(1), greaterThanOrEqualTo(4));
+    expect(LevelGenerator.colorCountFor(2), greaterThanOrEqualTo(5));
+    expect(LevelGenerator.colorCountFor(5), greaterThanOrEqualTo(6));
+    expect(LevelGenerator.colorCountFor(10), greaterThanOrEqualTo(7));
     for (final level in [1, 2, 3, 5, 8, 12, 15, 22, 30]) {
       final board = LevelGenerator.generateLevel(level);
       expect(HintSolver.solveInput(SolveInput.of(board)), isNotEmpty, reason: 'level $level');

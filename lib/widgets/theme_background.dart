@@ -13,7 +13,8 @@ class ThemeBackground extends StatefulWidget {
 }
 
 class _ThemeBackgroundState extends State<ThemeBackground> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 14))
+  late final AnimationController _ctrl = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(seconds: 14))
     ..repeat();
 
   @override

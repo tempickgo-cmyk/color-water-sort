@@ -18,7 +18,8 @@ class RegionBackground extends StatefulWidget {
 }
 
 class _RegionBackgroundState extends State<RegionBackground> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 24))
+  late final AnimationController _ctrl = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(seconds: 24))
     ..repeat();
 
   @override

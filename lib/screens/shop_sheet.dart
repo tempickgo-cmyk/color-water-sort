@@ -65,10 +65,12 @@ class _ShopSheet extends StatefulWidget {
 
 class _ShopSheetState extends State<_ShopSheet> with TickerProviderStateMixin {
   // 카드 미리보기 애니메이션 (병이 살짝 떠오르고 빛이 지나감)
-  late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(seconds: 3))
+  late final AnimationController _anim = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(seconds: 3))
     ..repeat();
   // 8차: 등급 이펙트 (빛줄기·반짝이가 천천히 돎)
-  late final AnimationController _aura = AnimationController(vsync: this, duration: const Duration(seconds: 6))
+  late final AnimationController _aura = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(seconds: 6))
     ..repeat();
 
   @override

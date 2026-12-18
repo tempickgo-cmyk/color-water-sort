@@ -73,7 +73,8 @@ void main() {
   });
 
   test('파이프: 깔때기에 부으면 받을 수 있는 연결 병으로 흘러감, 막힌 병에는 바로 못 부음', () {
-    final head = BottleModel(layers: [1, 1, 1, 1], pipeNext: 1);
+    // 12차: 다 찼지만 완성되지 않은 깔때기 (완성된 병은 보물이 되어 떠나므로 붓지 못함)
+    final head = BottleModel(layers: [3, 1, 1, 1], pipeNext: 1);
     final member = BottleModel(layers: [], capped: true);
     final board = [
       head,
@@ -85,6 +86,12 @@ void main() {
     expect(r, isNotNull);
     expect(r!.flow, [(1, 3)]);
     expect(member.layers, [2, 2, 2]);
+    final done = [
+      BottleModel(layers: [1, 1, 1, 1], pipeNext: 1),
+      BottleModel(layers: []),
+      BottleModel(layers: [2])
+    ];
+    expect(BottleModel.canMove(done, 2, 0), isFalse);
   });
 
   test('어둠 레벨: 맨 위 한 칸만 보이고, 옮길수록 드러남', () {

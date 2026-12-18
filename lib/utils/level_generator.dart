@@ -48,13 +48,12 @@ class LevelGenerator {
   /// 레벨별 색 개수 (난이도)
   /// 10차: 병을 더 많이. 레벨 46부터 9색(병 11개), 71부터 10색(병 12개)
   static int colorCountFor(int level) {
-    // 11차: 초반부터 병을 더 많이 (1레벨 튜토리얼도 4색)
-    if (level <= 1) return 4;
-    if (level <= 3) return 5;
-    if (level <= 6) return 6;
-    if (level <= 12) return 7;
-    if (level <= 22) return 8;
-    if (level <= 40) return 9;
+    // 12차: 병을 크게 늘림. 1레벨 5색(병 7개), 17레벨부터 10색(병 12개)
+    if (level <= 1) return 5;
+    if (level <= 3) return 6;
+    if (level <= 6) return 7;
+    if (level <= 10) return 8;
+    if (level <= 16) return 9;
     return 10;
   }
 

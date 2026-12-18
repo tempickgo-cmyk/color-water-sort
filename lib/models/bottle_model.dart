@@ -92,6 +92,8 @@ class BottleModel {
     final src = bottles[from];
     final dst = bottles[to];
     if (src.isEmpty || !src.canSend || dst.blocked || dst.capped) return const [];
+    // 12차: 완성된 병은 보물이 되어 자리를 떠나므로, 완성된 깔때기에는 더 붓지 못함 (힌트와 화면을 맞춤)
+    if (dst.isCompleted || src.isCompleted) return const [];
     final color = src.topColor!;
     var left = src.topColorCount;
     final out = <(int, int)>[];

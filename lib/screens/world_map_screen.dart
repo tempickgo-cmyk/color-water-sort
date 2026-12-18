@@ -22,7 +22,8 @@ class _WorldMapScreenState extends State<WorldMapScreen> with SingleTickerProvid
   static const double bannerH = 96;
   static const double areaH = Region.levelsPerRegion * nodeGap + bannerH;
 
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
+  late final AnimationController _pulse = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(milliseconds: 900))
     ..repeat(reverse: true);
   late final ScrollController _scroll;
 

@@ -29,7 +29,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _float = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600))
+  late final AnimationController _float = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(milliseconds: 2600))
     ..repeat(reverse: true);
 
   static bool _dailyShownThisRun = false;

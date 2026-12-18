@@ -66,7 +66,8 @@ class _RouletteDialog extends StatefulWidget {
 
 class _RouletteDialogState extends State<_RouletteDialog> with SingleTickerProviderStateMixin {
   static const double _sweep = 2 * math.pi / 8;
-  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 3500))
+  late final AnimationController _ctrl = AnimationController(
+      vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(milliseconds: 3500))
     ..addListener(_onTick);
   double _from = 0;
   double _to = 0;

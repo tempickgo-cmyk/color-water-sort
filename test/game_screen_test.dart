@@ -153,7 +153,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
-    expect(find.byKey(const ValueKey('treasure_shelf')), findsOneWidget);
+    expect(find.byKey(const ValueKey('goal_vessel')), findsOneWidget); // 12차: 첫 판부터 큰 병
     final level = LevelGenerator.generateLevel(1);
     final colors = {for (final b in level) ...b.layers}.length;
     final path = HintSolver.solve([for (final b in level) List<int>.from(b.layers)]);
@@ -172,7 +172,7 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     expect(sawFlight, isTrue);
-    await _settle(tester, frames: 25);
+    await _settle(tester, frames: 65);
     expect(GameData.instance.treasures, colors);
     expect(find.text('CLEAR!'), findsOneWidget);
     expect(find.text('보물 $colors개 수집!'), findsOneWidget);

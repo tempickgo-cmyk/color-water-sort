@@ -50,7 +50,7 @@ Future<void> _solve(WidgetTester tester, List<BottleModel> level) async {
     await _pour(tester, path[k], path[k + 1]);
     expect(tester.takeException(), isNull);
   }
-  await _settle(tester, frames: 30);
+  await _settle(tester, frames: 70); // 12차: 큰 병 폭죽과 보석 꺼내기까지
 }
 
 void main() {
@@ -134,7 +134,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('codex_button')));
     await _settle(tester, frames: 8);
     expect(find.byKey(const ValueKey('codex_cell_9')), findsOneWidget);
-    expect(find.text('3 / 10 발견'), findsOneWidget);
+    expect(find.text('3 / 82 발견'), findsOneWidget);
     final claim = find.byKey(const ValueKey('claim_magic'));
     await tester.scrollUntilVisible(claim, 200,
         scrollable:

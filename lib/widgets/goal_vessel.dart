@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../models/gems.dart';
 import 'bottle_painter.dart';
+import 'gem_art.dart';
 
 /// 8차 가운데 큰 목표 병: 완성된 색이 차례로 모여 차오르고, 안에 띄운 '퐁이'가 수면을 따라 떠오름.
 /// [shape] 0 = 하트, 1 = 별, 2 = 보스의 왕관 물병. [colors] 는 들어온 순서대로의 색, [level] 은 지금 수면 (0..1, 애니메이션 포함).
@@ -15,6 +17,12 @@ class GoalVesselPainter extends CustomPainter {
   final int emblem;
   final Color accent;
 
+  /// 12차: 병 속에 든 이 판의 보석 (꺼낸 뒤에는 null)
+  final StageGem? gem;
+
+  /// 보석이 놓인 높이 (병 그림 기준)
+  static const double gemY = 136;
+
   GoalVesselPainter(
       {required this.shape,
       required this.colors,
@@ -22,6 +30,7 @@ class GoalVesselPainter extends CustomPainter {
       required this.level,
       this.clock = 0,
       this.emblem = 0,
+      this.gem,
       this.accent = const Color(0xFFFBBF24)});
 
   bool get boss => shape == 2;
@@ -163,6 +172,20 @@ class GoalVesselPainter extends CustomPainter {
     canvas.drawOval(Rect.fromLTWH(b.left + b.width * 0.12, b.top + b.height * 0.12, b.width * 0.16, b.height * 0.32),
         Paint()..color = Colors.white.withValues(alpha: 0.28));
     canvas.restore();
+    // 12차: 병 속 보석 (유리 안에서 은은하게 빛나며 살짝 흔들림)
+    final g = gem;
+    if (g != null) {
+      canvas.save();
+      canvas.clipPath(inner);
+      final gc = Offset(s.width / 2 + 26, gemY + math.sin(clock * 1.7) * 1.5);
+      GemArt.paint(canvas, gc, 15, g, t: clock, glow: 0.7 + 0.3 * math.sin(clock * 2.2));
+      // 물에 잠긴 만큼 물빛이 살짝 덮임
+      if (lv > 0 && waterTop < gc.dy + 16) {
+        canvas.drawRect(Rect.fromLTRB(gc.dx - 22, math.max(waterTop, gc.dy - 22), gc.dx + 22, gc.dy + 22),
+            Paint()..color = Colors.white.withValues(alpha: 0.06));
+      }
+      canvas.restore();
+    }
     // 퐁이: 수면을 따라 떠오름 (물이 없으면 바닥에 앉아 있음)
     final bob = math.sin(clock * 2.4) * 2.5;
     final y = (lv > 0 ? waterTop : b.bottom - 10) + bob;

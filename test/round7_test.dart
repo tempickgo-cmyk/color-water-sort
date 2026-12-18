@@ -30,7 +30,7 @@ Future<void> _pour(WidgetTester tester, int a, int b) async {
   await tester.tap(find.byKey(ValueKey('bottle_$a')));
   await tester.pump(const Duration(milliseconds: 120));
   await tester.tap(find.byKey(ValueKey('bottle_$b')));
-  for (int f = 0; f < 60; f++) {
+  for (int f = 0; f < 110; f++) {
     await tester.pump(const Duration(milliseconds: 100));
     if (f > 4 && find.byKey(const ValueKey('pour_overlay')).evaluate().isEmpty) break;
   }
@@ -44,7 +44,7 @@ Future<void> _solve(WidgetTester tester, List<BottleModel> level) async {
     await _pour(tester, path[k], path[k + 1]);
     expect(tester.takeException(), isNull);
   }
-  await _settle(tester, frames: 55); // 10차: 큰 병 폭죽 연출까지 기다림
+  await _settle(tester, frames: 95); // 12차 보석 꺼내기까지. 10차: 큰 병 폭죽 연출까지 기다림
 }
 
 Future<void> _playLevel(WidgetTester tester, int level) async {
@@ -252,12 +252,12 @@ void main() {
     expect(GameData.instance.notifOn, isFalse);
     expect(GameScreenTiming.pourMsFor(1, 2), 900);
     expect(GameScreenTiming.pourMsFor(4, 2), 1800);
-    // 붓기 속도: 느리게를 누르면 물줄기가 1칸 2.7초, 4칸 5.1초 (10차)
+    // 붓기 속도: 느리게를 누르면 물줄기가 1칸 3.25초, 4칸 6.1초 (12차)
     await tester.tap(find.byKey(const ValueKey('set_speed_0')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.pourSpeed, 0);
-    expect(GameScreenTiming.pourMsFor(1), 2700);
-    expect(GameScreenTiming.pourMsFor(4), 5100);
+    expect(GameScreenTiming.pourMsFor(1), 3250);
+    expect(GameScreenTiming.pourMsFor(4), 6100);
     expect(GameScreenTiming.moveMs, greaterThan(1100));
     await tester.tap(find.byKey(const ValueKey('set_speed_2')));
     await _settle(tester, frames: 2);
@@ -270,7 +270,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await GameData.instance.load();
     expect(GameData.instance.pourSpeed, 0);
-    SharedPreferences.setMockInitialValues({'water_sort_pour_speed': 2});
+    // 12차 이후에 고른 속도는 그대로 불러옴 (예전 판의 값은 round12_test 에서 확인)
+    SharedPreferences.setMockInitialValues({'water_sort_pour_speed': 2, 'water_sort_pour_speed_reset12': true});
     await GameData.instance.load();
     expect(GameData.instance.pourSpeed, 2);
   });
