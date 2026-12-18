@@ -43,6 +43,20 @@ class _Pour {
   final double tilt; // ±60도
   final Offset targetTopLeft;
   final List<(int, int)> flow; // 8차: 병마다 들어갈 칸 수 (파이프면 여러 병)
+
+  // 13차: 붓기마다 따로 움직임 (여러 병을 동시에 부을 수 있음)
+  late final AnimationController ctrl;
+  double moveEnd = 0.30;
+  double pourEnd = 0.78;
+  bool soundPlayed = false;
+  bool soundStopped = false;
+  bool splashDone = false;
+  bool dripPlayed = false;
+  Sfx? sfx;
+
+  /// 이 붓기에 쓰이는 병 (붓는 병, 받는 병, 파이프로 받는 병)
+  Set<int> get bottles => {from, to, for (final (k, _) in flow) k};
+
   _Pour({
     required this.from,
     required this.to,
@@ -140,16 +154,16 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-/// 붓기 시간. 설정의 붓기 속도(0 느리게·1 보통·2 빠르게)를 따름. 기본은 느리게.
-/// 10차: 한 단계씩 더 느리게. 12차: '느리게'의 물줄기를 한 번 더 느리게.
-/// 느리게: 1칸 약 5.4초, 4칸 약 8.3초 (물줄기 3.25초~6.1초)
-/// 보통: 9차의 '느리게' (물줄기 1.6초~3초) / 빠르게: 9차의 '보통' (물줄기 0.9초~1.8초)
+/// 붓기 시간. 설정의 붓기 속도(0 느리게·1 보통·2 빠르게)를 따름. 기본은 보통.
+/// 13차: 12차의 '빠르게'를 기본(보통)으로. 한 단계씩 빠르게 옮김.
+/// 느리게: 12차의 보통 (물줄기 1.6초~3초) / 보통: 12차의 빠르게 (물줄기 0.9초~1.8초)
+/// 빠르게: 새로 더 빠르게 (물줄기 0.57초~1.14초)
 class GameScreenTiming {
   static const speedNames = ['느리게', '보통', '빠르게'];
-  static const _move = [1150, 820, 480]; // 들어 올려 옮기고 기울이기
-  static const _pourBase = [2300, 1100, 600]; // 물줄기 기본 시간
-  static const _pourPerUnit = [950, 475, 300]; // 한 칸마다 더하는 시간
-  static const _back = [1000, 760, 460]; // 제자리로 돌아오기
+  static const _move = [820, 480, 340]; // 들어 올려 옮기고 기울이기
+  static const _pourBase = [1100, 600, 380]; // 물줄기 기본 시간
+  static const _pourPerUnit = [475, 300, 190]; // 한 칸마다 더하는 시간
+  static const _back = [760, 460, 320]; // 제자리로 돌아오기
 
   static int get speed => GameData.instance.pourSpeed.clamp(0, 2);
   static int get moveMs => _move[speed];
@@ -167,10 +181,6 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   static int get _backMs => GameScreenTiming.backMs;
   static int pourMsFor(int units) => GameScreenTiming.pourMsFor(units);
 
-  // 애니메이션 구간 (0~1), 붓기마다 칸 수에 맞춰 다시 계산
-  double _moveEnd = 0.30;
-  double _pourEnd = 0.78;
-  bool _dripPlayed = false;
   static const double _tiltMax = math.pi / 3; // 60도
   static const double _lift = 22;
   static const int _undoPerLevel = 5;
@@ -179,10 +189,16 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   // 보드 배치 (논리 좌표, FittedBox 로 화면에 맞춤)
   static const double _slotW = 82;
-  static const double _slotH = 250;
+  static const double _slotH = 226;
   static const double _shelfTop = 4; // 위쪽 보물 진열대
   static const double _shelfH = 52;
-  static const double _topMargin = 126;
+  // 13차: 목표 병이 있는 판은 위 진열대가 없으니 위 여백을 크게 줄여 병이 더 크게 보이게 함
+  // (처음 판 안내 말풍선이 떠 있을 때만 말풍선 자리를 남김)
+  double get _topMargin => !_goalOn ? 126 : (_tutStep != null ? 130 : 46);
+
+  /// 13차: 넓고 낮은 화면에서는 목표 병을 병들 오른쪽에 두는 편이 더 크게 보임 (LayoutBuilder 가 고름)
+  bool _side = false;
+  static const double _sideW = 232;
 
   final GameData _data = GameData.instance;
 
@@ -251,10 +267,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   final GlobalKey _boardKey = GlobalKey();
   List<GlobalKey> _bottleKeys = [];
 
-  late final AnimationController _pourCtrl;
-  _Pour? _pour;
-  bool _pourSoundPlayed = false;
-  bool _pourSoundStopped = false;
+  // 13차: 지금 붓고 있는 병들 (서로 다른 병끼리는 동시에 부을 수 있음)
+  final List<_Pour> _pours = [];
+  final ValueNotifier<int> _pourTick = ValueNotifier(0);
 
   // 코르크·파티클 효과용 시계
   late final Ticker _fxTicker;
@@ -298,13 +313,18 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   int _lastCompleteMove = -10;
   int _combo = 0;
   int _praise = 0;
-  bool _splashDone = false;
   static const _praises = ['좋아요!', '멋져요!', '훌륭해요!', '완벽해요!', '최고예요!', '대단해요!'];
 
   BannerAd? _banner;
   bool _bannerLoaded = false;
 
-  bool get _busy => _pour != null || _loading || _won || _thinking;
+  bool get _busy => _pours.isNotEmpty || _loading || _won || _thinking;
+
+  /// 13차: 병 누르기는 붓는 중에도 받음 (다른 병끼리 함께 붓기)
+  bool get _tapLocked => _loading || _won || _thinking;
+
+  /// [i] 병이 지금 붓기에 쓰이는 중인지
+  bool _inPour(int i) => _pours.any((p) => p.bottles.contains(i));
 
   /// i 번째 병의 모양 (섞기 설정, 스페셜 스테이지 반영)
   BottleSkin _skinOf(int i) {
@@ -315,15 +335,6 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    // 12차: 휴대폰의 '애니메이션 줄이기·없애기' 설정(절전 모드가 켜기도 함)이 있으면 Flutter는 기본으로
-    // 애니메이션을 20배 빠르게 끝냄. 그러면 물 붓기가 순식간에 끝나고 소리만 길게 남았음.
-    // 게임 화면의 움직임은 설정과 상관없이 정해진 시간대로 흐르게 함 (preserve).
-    _pourCtrl = AnimationController(
-        vsync: this, animationBehavior: AnimationBehavior.preserve, duration: const Duration(milliseconds: 1450))
-      ..addListener(_onPourTick)
-      ..addStatusListener((s) {
-        if (s == AnimationStatus.completed) _finishPour();
-      });
     _fxTicker = createTicker(_onFxTick);
     if (widget.adsEnabled) {
       _banner = BannerAd(
@@ -356,8 +367,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    if (_pour != null) SoundManager.stopPour();
-    _pourCtrl.dispose();
+    if (_pours.isNotEmpty) SoundManager.stopPour();
+    for (final p in _pours) {
+      p.ctrl.dispose();
+    }
+    _pourTick.dispose();
     _hintPulse.dispose();
     _fxTicker.dispose();
     _taTicker.dispose();
@@ -680,8 +694,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   // ───────────────────────── 입력 ─────────────────────────
 
   void _onBottleTap(int index) {
-    if (_busy) return;
+    if (_tapLocked) return;
     if (_flyStart.containsKey(index)) return; // 이미 보물이 되어 날아간 자리
+    // 13차: 붓는 중인 병은 끝날 때까지 기다림 (다른 병은 바로 골라서 부을 수 있음)
+    if (_inPour(index)) {
+      SoundManager.haptic(HapticKind.light);
+      return;
+    }
+    if (_pours.isNotEmpty && _tutGuiding) return;
     // 튜토리얼 중에는 손가락이 가리키는 병만 누를 수 있음
     if (_tutGuiding && index != _tutPath[_tutStep!]) {
       SoundManager.haptic(HapticKind.light);
@@ -729,6 +749,17 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       return;
     }
     if (BottleModel.canMove(_bottles, sel, index)) {
+      // 파이프로 함께 채워질 병이 다른 붓기에 쓰이고 있으면 잠깐 기다림
+      final flowBottles = {for (final (k, _) in BottleModel.flowOf(_bottles, sel, index)) k};
+      if (flowBottles.any(_inPour)) {
+        SoundManager.haptic(HapticKind.light);
+        return;
+      }
+      if (_limited && _movesLeft - _pours.length <= 0) {
+        SoundManager.play(Sfx.error);
+        SoundManager.haptic(HapticKind.medium);
+        return;
+      }
       if (_tutGuiding) _advanceTutorial();
       _beginPour(sel, index);
       return;
@@ -775,9 +806,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     return _layoutSlot(i, _bottles.length);
   }
 
-  // 8차: 목표 병 띠, 대형 레벨 줄 높이, 자유 배치
-  static const double _goalBand = 214;
-  double get _rowH => _bottles.length > 12 ? 222 : _slotH;
+  // 8차: 목표 병 띠, 대형 레벨 줄 높이, 자유 배치 (13차: 줄 간격과 목표 병 띠를 좁혀 판을 크게)
+  double get _goalBand => _side ? 0 : 186;
+  double get _rowH => _bottles.length > 12 ? 214 : _slotH;
+  double _gridW(int n) => _perRow(n) * _slotW;
   static int _perRow(int n) => LevelGenerator.rowLength(n);
   int _rowCount(int n) => (n + _perRow(n) - 1) ~/ _perRow(n);
 
@@ -800,16 +832,35 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   Size _boardSize(int n) {
     final rows = _rowCount(n);
-    return Size(
-        _perRow(n) * _slotW, _topMargin + rows * _rowH - 40 + (_goalOn ? _goalBand : 0) + (_spec.scatter ? 70 : 0));
+    final side = _goalOn && _side;
+    final h = _topMargin + rows * _rowH - 28 + (_goalOn ? _goalBand : 0) + (_spec.scatter ? 70 : 0);
+    return Size(_gridW(n) + (side ? _sideW : 0), side ? math.max(h, GoalVesselPainter.size.height + 60) : h);
   }
 
   /// 목표 병 자리 (보드 좌표, 왼쪽 위)
   Offset get _goalTopLeft {
-    final width = _boardSize(_bottles.length).width;
-    final rows = _rowCount(_bottles.length);
-    final y = _topMargin + (rows >= 2 ? _rowH : 0) - 30 + (_spec.scatter ? 30 : 0);
-    return Offset(width / 2 - GoalVesselPainter.size.width / 2, y);
+    final n = _bottles.length;
+    if (_side) {
+      final h = _boardSize(n).height;
+      return Offset(
+          _gridW(n) + (_sideW - GoalVesselPainter.size.width) / 2, (h - GoalVesselPainter.size.height) / 2 + 6);
+    }
+    final rows = _rowCount(n);
+    final y = _topMargin + (rows >= 2 ? _rowH : 0) - 26 + (_spec.scatter ? 30 : 0);
+    return Offset(_gridW(n) / 2 - GoalVesselPainter.size.width / 2, y);
+  }
+
+  /// 13차: 판이 들어갈 자리에 두 배치를 맞춰 보고 병이 더 크게 보이는 쪽을 고름
+  bool _pickSide(Size area) {
+    if (!_goalOn || area.width <= 0 || area.height <= 0) return false;
+    final keep = _side;
+    _side = false;
+    final a = _boardSize(_bottles.length);
+    _side = true;
+    final b = _boardSize(_bottles.length);
+    _side = keep;
+    double scale(Size s) => math.min(area.width / s.width, area.height / s.height);
+    return scale(b) > scale(a) * 1.15; // 큰 병은 되도록 가운데에 둠
   }
 
   void _beginPour(int from, int to) {
@@ -832,57 +883,59 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final mouth = target + Offset(BottleGeom.width / 2 - dir * 4, dst.isFunnel ? -30 : -6);
     final pourTopLeft = BottleRenderer.topLeftForLip(srcSkin, mouth, tilt);
 
-    _history.add([for (final b in _bottles) b.clone()]);
-    _pourSoundPlayed = false;
-    _pourSoundStopped = false;
-    _splashDone = false;
-    _dripPlayed = false;
     final pourMs = pourMsFor(amount);
     final total = _moveMs + pourMs + _backMs;
-    _moveEnd = _moveMs / total;
-    _pourEnd = (_moveMs + pourMs) / total;
-    _pourCtrl.duration = Duration(milliseconds: total);
+    final pour = _Pour(
+      from: from,
+      to: to,
+      srcSkin: srcSkin,
+      dstSkin: _skinOf(to),
+      color: src.topColor!,
+      amount: amount,
+      targetStartUnits: dst.layers.length,
+      restTopLeft: rest,
+      homeTopLeft: home,
+      pourTopLeft: pourTopLeft,
+      tilt: tilt,
+      targetTopLeft: target,
+      flow: flow,
+    )
+      ..moveEnd = _moveMs / total
+      ..pourEnd = (_moveMs + pourMs) / total;
+    // 12차: 휴대폰의 '애니메이션 줄이기·없애기' 설정(절전 모드가 켜기도 함)이 있으면 Flutter는 기본으로
+    // 애니메이션을 20배 빠르게 끝냄. 게임 화면의 움직임은 설정과 상관없이 정해진 시간대로 흐르게 함 (preserve).
+    pour.ctrl = AnimationController(
+        vsync: this, animationBehavior: AnimationBehavior.preserve, duration: Duration(milliseconds: total))
+      ..addListener(() => _onPourTick(pour))
+      ..addStatusListener((st) {
+        if (st == AnimationStatus.completed) _finishPour(pour);
+      });
     setState(() {
       _selected = null;
-      _pour = _Pour(
-        from: from,
-        to: to,
-        srcSkin: srcSkin,
-        dstSkin: _skinOf(to),
-        color: src.topColor!,
-        amount: amount,
-        targetStartUnits: dst.layers.length,
-        restTopLeft: rest,
-        homeTopLeft: home,
-        pourTopLeft: pourTopLeft,
-        tilt: tilt,
-        targetTopLeft: target,
-        flow: flow,
-      );
+      _pours.add(pour);
     });
-    _pourCtrl.forward(from: 0);
+    pour.ctrl.forward(from: 0);
   }
 
-  void _onPourTick() {
+  void _onPourTick(_Pour p) {
+    _pourTick.value++;
+    final v = p.ctrl.value;
     // 12차: 물줄기가 끊기는 순간 붓는 소리도 함께 멈춤 (소리가 물보다 길게 남지 않게)
-    if (_pour != null && _pourSoundPlayed && !_pourSoundStopped && _pourCtrl.value >= _pourEnd) {
-      _pourSoundStopped = true;
-      SoundManager.stopPour();
-    }
-    if (_pour != null && !_pourSoundPlayed && _pourCtrl.value >= _moveEnd) {
-      _pourSoundPlayed = true;
-      SoundManager.playPour(_pour!.amount, GameScreenTiming.speed);
+    if (p.soundPlayed && !p.soundStopped && v >= p.pourEnd) _stopPourSound(p);
+    if (!p.soundPlayed && v >= p.moveEnd) {
+      p.soundPlayed = true;
+      p.sfx = SoundManager.pourSfx(p.amount, GameScreenTiming.speed);
+      SoundManager.play(p.sfx!);
       SoundManager.haptic(HapticKind.light);
     }
     // 물줄기가 끊길 때 물방울 '똑'
-    if (_pour != null && !_dripPlayed && _pourT >= 0.93) {
-      _dripPlayed = true;
+    if (!p.dripPlayed && _pourT(p) >= 0.93) {
+      p.dripPlayed = true;
       SoundManager.play(Sfx.drip);
     }
     // 물줄기가 수면에 닿는 순간 작은 물방울 튀김
-    final p = _pour;
-    if (p != null && !_splashDone && _pourT >= 0.10) {
-      _splashDone = true;
+    if (!p.splashDone && _pourT(p) >= 0.10) {
+      p.splashDone = true;
       // 빈 병 바닥에 처음 닿을 때는 '찰랑' 소리를 더함
       if (p.targetStartUnits == 0) SoundManager.play(Sfx.splash);
       final y = p.targetTopLeft.dy + BottleRenderer.surfaceY(p.dstSkin, p.targetStartUnits.toDouble());
@@ -899,54 +952,65 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
   }
 
+  /// 이 붓기의 물소리를 멈춤 (같은 소리로 붓는 다른 병이 있으면 그대로 둠)
+  void _stopPourSound(_Pour p) {
+    if (p.soundStopped) return;
+    p.soundStopped = true;
+    final sfx = p.sfx;
+    if (sfx == null) return;
+    final shared = _pours.any((o) => o != p && o.sfx == sfx && o.soundPlayed && !o.soundStopped);
+    if (!shared) SoundManager.stopSfx(sfx);
+  }
+
   /// 물줄기 시간 진행 0..1 (물줄기가 자라고 끊기는 시점)
-  double get _pourT => ((_pourCtrl.value - _moveEnd) / (_pourEnd - _moveEnd)).clamp(0.0, 1.0);
+  double _pourT(_Pour p) => ((p.ctrl.value - p.moveEnd) / (p.pourEnd - p.moveEnd)).clamp(0.0, 1.0);
 
   /// 물이 옮겨진 비율 0..1: 물줄기가 닿은 뒤 천천히 시작해 고르게 흐르다 부드럽게 끝남
-  double get _pourProgress {
+  double _pourProgress(_Pour p) {
     // 10차: 가운데서 확 빨라지지 않게, 거의 일정한 빠르기로 차오름 (양 끝만 부드럽게)
-    final u = ((_pourT - 0.07) / 0.86).clamp(0.0, 1.0);
+    final u = ((_pourT(p) - 0.07) / 0.86).clamp(0.0, 1.0);
     return 0.65 * u + 0.35 * Curves.easeInOutSine.transform(u);
   }
 
   /// 지금 흐르는 세기 0..1 (물줄기 굵기, 수면 출렁임)
-  double get _pourFlow {
-    final u = ((_pourT - 0.07) / 0.86).clamp(0.0, 1.0);
-    return math.max(_pourT > 0 && _pourT < 1 ? 0.25 : 0.0, math.sin(math.pi * u));
+  double _pourFlow(_Pour p) {
+    final t = _pourT(p);
+    final u = ((t - 0.07) / 0.86).clamp(0.0, 1.0);
+    return math.max(t > 0 && t < 1 ? 0.25 : 0.0, math.sin(math.pi * u));
   }
 
   /// 받는 병 수면 출렁임: 붓는 동안 세고, 끝난 뒤 잦아듦
-  double get _rippleNow {
-    if (_pour == null) return 0;
-    final v = _pourCtrl.value;
-    if (v <= _moveEnd) return 0;
-    if (v <= _pourEnd) return 0.35 + 0.65 * _pourFlow;
-    return 0.6 * math.exp(-(v - _pourEnd) / (1 - _pourEnd) * 4);
+  double _rippleOf(_Pour p) {
+    final v = p.ctrl.value;
+    if (v <= p.moveEnd) return 0;
+    if (v <= p.pourEnd) return 0.35 + 0.65 * _pourFlow(p);
+    return 0.6 * math.exp(-(v - p.pourEnd) / (1 - p.pourEnd) * 4);
   }
 
   /// 초 단위 애니메이션 시계 (물줄기·물결 움직임)
-  double get _pourClock => _pourCtrl.value * (_pourCtrl.duration?.inMilliseconds ?? 1500) / 1000;
+  double _pourClock(_Pour p) => p.ctrl.value * (p.ctrl.duration?.inMilliseconds ?? 1500) / 1000;
 
   /// 현재 프레임의 떠 있는 병 위치와 각도
   (Offset, double) _floatingPose(_Pour p) {
-    final v = _pourCtrl.value;
+    final v = p.ctrl.value;
     final skin = p.srcSkin;
-    if (v <= _moveEnd) {
-      final e = Curves.easeInOutCubic.transform(v / _moveEnd);
+    final moveEnd = p.moveEnd, pourEnd = p.pourEnd;
+    if (v <= moveEnd) {
+      final e = Curves.easeInOutCubic.transform(v / moveEnd);
       final dist = (p.pourTopLeft - p.restTopLeft).distance;
       final arc = math.sin(math.pi * e) * (46 + dist * 0.14); // 포물선 높이
       final pos = Offset.lerp(p.restTopLeft, p.pourTopLeft, e)!.translate(0, -arc);
       final angle = p.tilt * Curves.easeInQuad.transform(e);
       return (pos, angle);
     }
-    if (v <= _pourEnd) {
+    if (v <= pourEnd) {
       // 60도로 기울여 붓고, 비워질수록 아주 조금 더 기울임 (60도 → 64도)
-      final extra = 1 + 0.07 * _pourProgress;
+      final extra = 1 + 0.07 * _pourProgress(p);
       final angle = p.tilt * extra;
       final mouth = BottleRenderer.lipWorld(skin, p.pourTopLeft, p.tilt);
       return (BottleRenderer.topLeftForLip(skin, mouth, angle), angle);
     }
-    final e = Curves.easeInOutCubic.transform((v - _pourEnd) / (1 - _pourEnd));
+    final e = Curves.easeInOutCubic.transform((v - pourEnd) / (1 - pourEnd));
     final mouth = BottleRenderer.lipWorld(skin, p.pourTopLeft, p.tilt);
     final start = BottleRenderer.topLeftForLip(skin, mouth, p.tilt * 1.07);
     final arc = math.sin(math.pi * e) * 30;
@@ -954,20 +1018,19 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     return (pos, p.tilt * 1.07 * (1 - e));
   }
 
-  void _finishPour() {
-    final p = _pour;
-    if (p == null) return;
+  void _finishPour(_Pour p) {
+    if (!_pours.contains(p)) return;
     final source = _bottles[p.from];
     final hiddenBefore = source.hidden;
     final before = [for (final b in _bottles) _Obs.of(b)];
-    if (!_pourSoundStopped) {
-      _pourSoundStopped = true;
-      SoundManager.stopPour();
-    }
+    _stopPourSound(p);
+    // 13차: 되돌리기 기록은 물이 실제로 옮겨지는 순간에 남김 (여러 병을 함께 부어도 순서대로)
+    _history.add([for (final b in _bottles) b.clone()]);
     final result = BottleModel.move(_bottles, p.from, p.to);
+    if (result == null) _history.removeLast();
     _moves++;
-    setState(() => _pour = null);
-    _pourCtrl.reset();
+    setState(() => _pours.remove(p));
+    p.ctrl.dispose();
     if (result == null) return;
 
     // 물음표 칸이 드러남
@@ -1637,7 +1700,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                               ? const Center(child: CircularProgressIndicator(color: Colors.white))
                               : Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                                  child: Center(child: FittedBox(child: _board())),
+                                  child: LayoutBuilder(builder: (context, c) {
+                                    _side = _pickSide(c.biggest);
+                                    return Center(child: FittedBox(child: _board()));
+                                  }),
                                 ),
                         ),
                         _toastView(),
@@ -1685,7 +1751,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                 RoundIconButton(
                   icon: Icons.home_rounded,
                   tooltip: '로비로',
-                  onTap: _pour != null ? null : () => Navigator.of(context).maybePop(),
+                  onTap: _pours.isNotEmpty ? null : () => Navigator.of(context).maybePop(),
                 ),
                 const Spacer(),
                 Flexible(flex: 3, child: FittedBox(fit: BoxFit.scaleDown, child: CoinPill(coins: _data.coins))),
@@ -1710,55 +1776,62 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          // 가운데 큰 레벨 제목 (그라데이션 글자 + 빛 번짐)
-          ShaderMask(
-            shaderCallback: (r) => const LinearGradient(
-              colors: [Color(0xFFE0E7FF), Color(0xFFA5B4FC), Color(0xFFF0ABFC)],
-            ).createShader(r),
-            child: Text(_ta ? '타임어택' : (_daily ? '오늘의 도전' : (_boss ? 'BOSS $_level' : 'LEVEL $_level')),
-                key: const ValueKey('game_level'),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 30,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 3,
-                  shadows: [Shadow(color: Color(0xCC6366F1), blurRadius: 18)],
-                )),
-          ),
-          Container(
-            margin: const EdgeInsets.only(top: 2),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-            decoration: BoxDecoration(
-              color: (special || boss) ? accent.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: (special || boss) ? accent.withValues(alpha: 0.6) : Colors.white24),
-            ),
-            child: Text(
-                key: const ValueKey('move_info'),
-                _ta
-                    ? '⏱ ${_taClock()} · $_taStage판 클리어 · 최고 ${_data.timeAttackBest}판'
-                    : _daily
-                        ? '남은 이동 $_movesLeft / $_moveLimit'
-                        : boss
-                            ? '👑 보스 ${region.bossName} · 남은 이동 $_movesLeft / $_moveLimit'
-                            : special
-                                ? '★ 스페셜 스테이지 · 이동 $_moves'
-                                : _mystery
-                                    ? '❓ 물음표 레벨 · 이동 $_moves'
-                                    : _kind == LevelKind.ice
-                                        ? '❄ 얼음 병 레벨 · 이동 $_moves'
-                                        : _kind == LevelKind.lock
-                                            ? '🔒 자물쇠 병 레벨 · 이동 $_moves'
-                                            : '${region.label} · 이동 $_moves',
-                style: TextStyle(
-                    color: _ta && _taLeftMs < 10000
-                        ? const Color(0xFFFF6B6B)
-                        : (special || boss)
-                            ? accent
-                            : Colors.white70,
-                    fontSize: _ta ? 15 : 13,
-                    fontWeight: _ta ? FontWeight.w900 : FontWeight.w700)),
+          const SizedBox(height: 6),
+          // 가운데 레벨 제목과 이동 정보 (13차: 한 줄로 모아 판 자리를 넓힘, 좁으면 두 줄)
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 2,
+            children: [
+              ShaderMask(
+                shaderCallback: (r) => const LinearGradient(
+                  colors: [Color(0xFFE0E7FF), Color(0xFFA5B4FC), Color(0xFFF0ABFC)],
+                ).createShader(r),
+                child: Text(_ta ? '타임어택' : (_daily ? '오늘의 도전' : (_boss ? 'BOSS $_level' : 'LEVEL $_level')),
+                    key: const ValueKey('game_level'),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.5,
+                      shadows: [Shadow(color: Color(0xCC6366F1), blurRadius: 18)],
+                    )),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (special || boss) ? accent.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: (special || boss) ? accent.withValues(alpha: 0.6) : Colors.white24),
+                ),
+                child: Text(
+                    key: const ValueKey('move_info'),
+                    _ta
+                        ? '⏱ ${_taClock()} · $_taStage판 클리어 · 최고 ${_data.timeAttackBest}판'
+                        : _daily
+                            ? '남은 이동 $_movesLeft / $_moveLimit'
+                            : boss
+                                ? '👑 ${region.bossName} · 남은 이동 $_movesLeft / $_moveLimit'
+                                : special
+                                    ? '★ 스페셜 스테이지 · 이동 $_moves'
+                                    : _mystery
+                                        ? '❓ 물음표 레벨 · 이동 $_moves'
+                                        : _kind == LevelKind.ice
+                                            ? '❄ 얼음 병 레벨 · 이동 $_moves'
+                                            : _kind == LevelKind.lock
+                                                ? '🔒 자물쇠 병 레벨 · 이동 $_moves'
+                                                : '${region.label} · 이동 $_moves',
+                    style: TextStyle(
+                        color: _ta && _taLeftMs < 10000
+                            ? const Color(0xFFFF6B6B)
+                            : (special || boss)
+                                ? accent
+                                : Colors.white70,
+                        fontSize: _ta ? 15 : 13,
+                        fontWeight: _ta ? FontWeight.w900 : FontWeight.w700)),
+              ),
+            ],
           ),
         ],
       ),
@@ -1831,12 +1904,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final n = _bottles.length;
     final size = _boardSize(n);
     return AbsorbPointer(
-      absorbing: _busy,
+      absorbing: _tapLocked,
       child: AnimatedBuilder(
-        animation: Listenable.merge([_pourCtrl, _fxClock, _hintPulse]),
+        animation: Listenable.merge([_pourTick, _fxClock, _hintPulse]),
         builder: (context, _) {
-          final p = _pour;
-          final progress = _pourProgress;
+          final pours = List<_Pour>.of(_pours);
           final hint = _hint;
           return SizedBox(
             key: _boardKey,
@@ -1870,12 +1942,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                   for (int row = 0; row < _rowCount(n); row++) _shelf(row, n)
                 else
                   for (int i = 0; i < n; i++) _stand(i, n),
-                for (int i = 0; i < n; i++) _bottleSlot(i, p, progress),
+                for (int i = 0; i < n; i++) _bottleSlot(i, pours),
                 if (_gemOutAt != null) _gemOverlay(),
                 // 파이프
                 if (_bottles.any((b) => b.pipeNext >= 0))
                   Positioned.fill(
-                    child: IgnorePointer(child: CustomPaint(painter: PipePainter(_pipes(p, progress), _pourClock))),
+                    child: IgnorePointer(
+                        child: CustomPaint(
+                            painter: PipePainter(_pipes(pours), pours.isEmpty ? 0 : _pourClock(pours.first)))),
                   ),
                 // 힌트: 부을 병 위로 화살표
                 if (hint != null && hint.$2 < n)
@@ -1892,16 +1966,19 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                   ),
                 // 1레벨 튜토리얼: 손가락과 말풍선
                 if (_tutStep != null) ..._tutorialOverlay(n, size),
-                // 날아다니는 병 + 물줄기
-                if (p != null)
+                // 날아다니는 병 + 물줄기 (13차: 여러 병이 함께 부을 수 있음)
+                for (int k = 0; k < pours.length; k++)
                   Positioned.fill(
                     child: IgnorePointer(
                       child: Builder(builder: (context) {
+                        final p = pours[k];
+                        final progress = _pourProgress(p);
                         final (pos, angle) = _floatingPose(p);
-                        final pouring = _pourCtrl.value > _moveEnd && _pourCtrl.value < _pourEnd;
+                        final v = p.ctrl.value;
+                        final pouring = v > p.moveEnd && v < p.pourEnd;
                         final targetUnits = p.targetStartUnits + p.addedTo(p.to, progress);
                         return CustomPaint(
-                          key: const ValueKey('pour_overlay'),
+                          key: k == 0 ? const ValueKey('pour_overlay') : ValueKey('pour_overlay_${p.from}'),
                           painter: PourPainter(
                             skin: p.srcSkin,
                             topLeft: pos,
@@ -1914,9 +1991,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                 ? p.targetTopLeft.dy + BottleRenderer.surfaceY(p.dstSkin, targetUnits)
                                 : p.targetTopLeft.dy - 8,
                             streamColor: p.color,
-                            progress: _pourT,
-                            flow: _pourFlow,
-                            phase: _pourClock,
+                            progress: _pourT(p),
+                            flow: _pourFlow(p),
+                            phase: _pourClock(p),
                             dustTier: p.srcSkin.tier,
                             trail: _data.trail,
                           ),
@@ -1994,7 +2071,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         ),
       ),
     ];
-    if (guiding && _pour == null) {
+    if (guiding && _pours.isEmpty) {
       final target = _tutPath[step];
       final slot = _layoutSlot(target, n);
       final lift = _selected == target ? _lift : 0.0;
@@ -2056,7 +2133,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   /// 파이프 그림 정보: 깔때기 병에서 다음 병으로, 물이 흐르는 중이면 흐른 정도
-  List<(Offset, Offset, double, int)> _pipes(_Pour? p, double progress) {
+  List<(Offset, Offset, double, int)> _pipes(List<_Pour> pours) {
     final out = <(Offset, Offset, double, int)>[];
     final n = _bottles.length;
     for (int i = 0; i < n; i++) {
@@ -2066,7 +2143,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       final b = _layoutSlot(next, n) + const Offset(BottleGeom.width / 2, -12);
       var flow = 0.0;
       var color = 0;
-      if (p != null) {
+      for (final p in pours) {
+        final progress = _pourProgress(p);
         // 이 파이프 뒤쪽 병들이 받는 동안 물이 흐름
         final chain = BottleModel.receivers(_bottles, p.to);
         final ia = chain.indexOf(i), ib = chain.indexOf(next);
@@ -2075,8 +2153,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           final got = behind.fold<double>(0, (s, k) => s + p.addedTo(k, progress));
           final want = p.flow.where((e) => behind.contains(e.$1)).fold<int>(0, (s, e) => s + e.$2);
           if (want > 0 && got > 0) {
-            flow = progress >= 0.999 ? 0 : math.min(1, got / 0.35);
-            color = p.color;
+            final f = progress >= 0.999 ? 0.0 : math.min(1.0, got / 0.35);
+            if (f >= flow) {
+              flow = f;
+              color = p.color;
+            }
           }
         }
       }
@@ -2476,12 +2557,17 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _bottleSlot(int i, _Pour? p, double progress) {
+  Widget _bottleSlot(int i, List<_Pour> pours) {
     final pos = _layoutSlot(i, _bottles.length);
     final bottle = _bottles[i];
-    final isSource = p != null && p.from == i;
+    final isSource = pours.any((q) => q.from == i);
+    // 이 병에 붓고 있는 붓기 (13차: 한 병은 한 번에 하나의 붓기에만 쓰임)
+    _Pour? p;
+    for (final q in pours) {
+      if (q.from != i && q.bottles.contains(i)) p = q;
+    }
     List<WaterSegment> segments;
-    final added = p == null ? 0.0 : p.addedTo(i, progress);
+    final added = p == null ? 0.0 : p.addedTo(i, _pourProgress(p));
     if (p != null && added > 0) {
       segments = segmentsFor(bottle, addColor: p.color, addUnits: added);
     } else {
@@ -2538,8 +2624,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                   selected: selected,
                                   completed: bottle.isCompleted,
                                   corkT: _corkT(i),
-                                  ripple: p != null && added > 0 ? _rippleNow : 0,
-                                  ripplePhase: p != null && added > 0 ? _pourClock : 0,
+                                  ripple: p != null && added > 0 ? _rippleOf(p) : 0,
+                                  ripplePhase: p != null && added > 0 ? _pourClock(p) : 0,
                                   cap: _data.capPick.capFor(_skinOf(i)),
                                 ),
                               ),

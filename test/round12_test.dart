@@ -51,22 +51,22 @@ void main() {
     HomeScreen.autoShowDaily = false;
   });
 
-  test('12차 붓기 시간: 느리게는 물줄기 1칸 3.25초, 4칸 6.1초 (소리 파일 길이와 같음)', () {
+  test('13차 붓기 시간: 느리게는 물줄기 1칸 1.575초, 4칸 3초 (소리 파일 길이와 같음)', () {
     GameData.instance.setPourSpeed(0);
-    expect(GameScreenTiming.pourMsFor(1), 3250);
-    expect(GameScreenTiming.pourMsFor(2), 4200);
-    expect(GameScreenTiming.pourMsFor(3), 5150);
-    expect(GameScreenTiming.pourMsFor(4), 6100);
+    expect(GameScreenTiming.pourMsFor(1), 1575);
+    expect(GameScreenTiming.pourMsFor(2), 2050);
+    expect(GameScreenTiming.pourMsFor(3), 2525);
+    expect(GameScreenTiming.pourMsFor(4), 3000);
   });
 
-  test('예전 판에서 빠르게로 저장돼 있어도 12차로 덮어 설치하면 한 번 느리게로 돌아오고, 그 뒤 고른 속도는 지켜짐', () async {
-    SharedPreferences.setMockInitialValues({'water_sort_pour_speed': 2, 'water_sort_level': 7});
-    await GameData.instance.load();
-    expect(GameData.instance.pourSpeed, 0);
-    GameData.instance.setPourSpeed(1);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+  test('예전 판에서 다른 속도로 저장돼 있어도 13차로 덮어 설치하면 한 번 보통(예전 빠르게)으로 돌아오고, 그 뒤 고른 속도는 지켜짐', () async {
+    SharedPreferences.setMockInitialValues({'water_sort_pour_speed': 0, 'water_sort_level': 7});
     await GameData.instance.load();
     expect(GameData.instance.pourSpeed, 1);
+    GameData.instance.setPourSpeed(0);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await GameData.instance.load();
+    expect(GameData.instance.pourSpeed, 0);
   });
 
   testWidgets('휴대폰에서 애니메이션 줄이기를 켜도 물 붓기는 정해진 시간대로 천천히 흐름', (tester) async {
@@ -124,8 +124,8 @@ void main() {
     expect(d.gemCount(const StageGem(GemKind.ruby, GemCut.round)), 3);
   });
 
-  test('판마다 병이 늘어남: 1판 7병, 2판 8병, 17판부터 12병, 모두 풀 수 있음', () {
-    final want = {1: 7, 2: 8, 4: 9, 7: 10, 11: 11, 17: 12, 30: 12};
+  test('13차: 1판부터 병 10개, 11판 11병, 17판부터 12병, 모두 풀 수 있음', () {
+    final want = {1: 10, 2: 10, 4: 10, 7: 10, 11: 11, 17: 12, 30: 12};
     want.forEach((level, n) {
       final b = LevelGenerator.generateLevel(level);
       expect(b.length, n, reason: 'level $level');

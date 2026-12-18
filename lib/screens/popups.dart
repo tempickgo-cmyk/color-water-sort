@@ -84,7 +84,7 @@ class _SettingsDialog extends StatelessWidget {
     );
   }
 
-  /// 붓기 속도: 느리게(기본)·보통·빠르게
+  /// 붓기 속도: 느리게·보통(기본)·빠르게
   Widget _speedRow(GameData data) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),

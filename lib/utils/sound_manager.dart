@@ -138,13 +138,26 @@ class SoundManager with WidgetsBindingObserver {
   /// 같은 동작도 매번 조금씩 다른 소리가 나도록 번갈아 재생
   /// 붓는 칸 수에 맞는 길이의 물소리
   /// 붓는 칸 수와 붓기 속도(0 느리게·1 보통·2 빠르게)에 맞는 길이의 물소리
-  static Future<void> playPour(int units, [int speed = 1]) {
+  static Future<void> playPour(int units, [int speed = 1]) => play(pourSfx(units, speed));
+
+  /// 13차: 붓는 칸 수와 속도에 맞는 물소리 (여러 병을 함께 부을 때 병마다 따로 멈추려고 씀)
+  static Sfx pourSfx(int units, [int speed = 1]) {
     const sets = [
       [Sfx.pourSlow1, Sfx.pourSlow2, Sfx.pourSlow3, Sfx.pourSlow4],
       [Sfx.pour, Sfx.pour2, Sfx.pour3, Sfx.pour4],
       [Sfx.pourFast1, Sfx.pourFast2, Sfx.pourFast3, Sfx.pourFast4],
     ];
-    return play(sets[speed.clamp(0, 2)][units.clamp(1, 4) - 1]);
+    return sets[speed.clamp(0, 2)][units.clamp(1, 4) - 1];
+  }
+
+  /// 13차: 한 붓기의 물소리만 멈춤
+  static Future<void> stopSfx(Sfx sfx) async {
+    if (skipPlugin || !_pluginOk) return;
+    final player = _players[sfx];
+    if (player == null || !_ready.contains(sfx)) return;
+    try {
+      await player.stop();
+    } catch (_) {}
   }
 
   static const _pourSounds = [

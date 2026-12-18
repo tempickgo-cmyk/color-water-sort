@@ -18,8 +18,8 @@ whoosh.mp3   완성된 병이 위로 날아오를 때
 sparkle.mp3  보물로 변신할 때 반짝반짝
 treasure.mp3 보물이 진열대에 들어갈 때
 combo.mp3    연속으로 병을 완성했을 때
-pour2.mp3, pour3.mp3, pour4.mp3  2칸, 3칸, 4칸 붓기 ('보통' 속도의 물줄기 길이와 같음. 10차: 1칸 1.6초 ~ 4칸 3초)
-pour_slow1~4.mp3 '느리게'(기본값) 붓기 3.25초~6.1초 (12차), pour_fast1~4.mp3 '빠르게' 붓기 0.9초~1.8초
+pour2.mp3, pour3.mp3, pour4.mp3  2칸, 3칸, 4칸 붓기 ('보통'(기본값) 속도의 물줄기 길이와 같음. 13차: 1칸 0.9초 ~ 4칸 1.8초)
+pour_slow1~4.mp3 '느리게' 붓기 1.575초~3초, pour_fast1~4.mp3 '빠르게' 붓기 0.57초~1.14초 (13차)
 select2.mp3  병 고르기 (물방울 '똑', select.mp3와 번갈아)
 splash.mp3   물을 다 옮기고 수면이 '찰랑'
 
@@ -45,3 +45,4 @@ drip.mp3         물줄기가 끊길 때 물방울
 파일이 없거나 재생에 실패해도 게임은 멈추지 않고 진동/기본 클릭음으로 대신합니다.
 
 12차: 배경음악은 tool/make_bgm12.py (바흐 전주곡 다장조, 피아노 독주), pour_slow1~4 는 tool/make_pour12.py.
+13차: pour, pour_slow, pour_fast 1~4 는 tool/make_pour13.py 로 새 길이에 맞춰 다시 만듦.

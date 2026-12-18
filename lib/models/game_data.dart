@@ -46,7 +46,7 @@ class GameData extends ChangeNotifier {
   static const _kNotif = 'water_sort_notif_on';
   static const _kNotifAsked = 'water_sort_notif_asked';
   static const _kPourSpeed = 'water_sort_pour_speed';
-  static const _kPourSpeedReset12 = 'water_sort_pour_speed_reset12';
+  static const _kPourSpeedReset13 = 'water_sort_pour_speed_reset13';
   static const _kTaBest = 'water_sort_time_attack_best';
   // 11차
   static const _kCaps = 'water_sort_owned_caps';
@@ -145,7 +145,7 @@ class GameData extends ChangeNotifier {
   bool notifAsked = false;
 
   /// 붓기 속도: 0 느리게(기본), 1 보통, 2 빠르게
-  int pourSpeed = 0;
+  int pourSpeed = 1; // 13차: 기본은 보통 (12차의 빠르게와 같은 빠르기)
 
   /// 8차: 타임어택 최고 기록 (한 번에 깬 판 수)
   int timeAttackBest = 0;
@@ -217,12 +217,12 @@ class GameData extends ChangeNotifier {
       // 이미 1레벨을 넘긴 사람(#6에서 덮어 설치)은 튜토리얼을 건너뜀
       tutorialDone = (p.getBool(_kTutorial) ?? false) || (p.getInt(_kLevel) ?? 1) > 1;
       notifOn = p.getBool(_kNotif) ?? true;
-      pourSpeed = (p.getInt(_kPourSpeed) ?? 0).clamp(0, 2);
-      // 12차: 예전 판에서 저장된 붓기 속도가 남아 있으면 한 번만 '느리게'로 되돌림
-      if (!(p.getBool(_kPourSpeedReset12) ?? false)) {
-        pourSpeed = 0;
-        await p.setBool(_kPourSpeedReset12, true);
-        await p.setInt(_kPourSpeed, 0);
+      pourSpeed = (p.getInt(_kPourSpeed) ?? 1).clamp(0, 2);
+      // 13차: 덮어 설치하면 한 번만 새 기본 속도(보통 = 12차의 빠르게)로 맞춤. 그 뒤 고른 속도는 그대로.
+      if (!(p.getBool(_kPourSpeedReset13) ?? false)) {
+        pourSpeed = 1;
+        await p.setBool(_kPourSpeedReset13, true);
+        await p.setInt(_kPourSpeed, 1);
       }
       timeAttackBest = math.max(0, p.getInt(_kTaBest) ?? 0);
       notifAsked = p.getBool(_kNotifAsked) ?? false;
@@ -860,7 +860,7 @@ class GameData extends ChangeNotifier {
     trail = PourTrail.none;
     bottleCoupons = 0;
     undoCoupons = 0;
-    pourSpeed = 2; // 예전 테스트는 9차 '보통' 속도 기준 (10차의 '빠르게'와 같음, 앱 기본값은 '느리게')
+    pourSpeed = 1; // 13차 기본 '보통' (예전 테스트가 쓰던 9차 '보통', 12차 '빠르게'와 같은 빠르기)
   }
 }
 

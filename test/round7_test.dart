@@ -250,28 +250,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('set_notif')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.notifOn, isFalse);
-    expect(GameScreenTiming.pourMsFor(1, 2), 900);
-    expect(GameScreenTiming.pourMsFor(4, 2), 1800);
-    // 붓기 속도: 느리게를 누르면 물줄기가 1칸 3.25초, 4칸 6.1초 (12차)
+    expect(GameScreenTiming.pourMsFor(1, 2), 570);
+    expect(GameScreenTiming.pourMsFor(4, 2), 1140);
+    // 붓기 속도: 느리게를 누르면 물줄기가 1칸 1.575초, 4칸 3초 (13차)
     await tester.tap(find.byKey(const ValueKey('set_speed_0')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.pourSpeed, 0);
-    expect(GameScreenTiming.pourMsFor(1), 3250);
-    expect(GameScreenTiming.pourMsFor(4), 6100);
-    expect(GameScreenTiming.moveMs, greaterThan(1100));
+    expect(GameScreenTiming.pourMsFor(1), 1575);
+    expect(GameScreenTiming.pourMsFor(4), 3000);
+    expect(GameScreenTiming.moveMs, greaterThan(700));
     await tester.tap(find.byKey(const ValueKey('set_speed_2')));
     await _settle(tester, frames: 2);
     expect(GameData.instance.pourSpeed, 2);
-    expect(GameScreenTiming.pourMsFor(4), 1800);
+    expect(GameScreenTiming.pourMsFor(4), 1140);
     expect(tester.takeException(), isNull);
   });
 
-  test('붓기 속도 기본값은 느리게이고 저장됨', () async {
+  test('붓기 속도 기본값은 보통이고 저장됨', () async {
     SharedPreferences.setMockInitialValues({});
     await GameData.instance.load();
-    expect(GameData.instance.pourSpeed, 0);
-    // 12차 이후에 고른 속도는 그대로 불러옴 (예전 판의 값은 round12_test 에서 확인)
-    SharedPreferences.setMockInitialValues({'water_sort_pour_speed': 2, 'water_sort_pour_speed_reset12': true});
+    expect(GameData.instance.pourSpeed, 1);
+    // 13차 이후에 고른 속도는 그대로 불러옴 (예전 판의 값은 round12_test 에서 확인)
+    SharedPreferences.setMockInitialValues({'water_sort_pour_speed': 2, 'water_sort_pour_speed_reset13': true});
     await GameData.instance.load();
     expect(GameData.instance.pourSpeed, 2);
   });

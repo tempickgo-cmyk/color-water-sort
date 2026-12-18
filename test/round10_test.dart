@@ -67,26 +67,26 @@ void main() {
     HomeScreen.autoShowDaily = false;
   });
 
-  test('10차 붓기: 느리게(기본값)는 1칸 약 4.9초, 4칸 약 7.3초, 단계마다 9차보다 한 단계씩 느림', () {
+  test('13차 붓기: 느리게 1칸 약 3.2초, 보통(기본값) = 12차의 빠르게, 빠르게는 더 빠름', () {
     int total(int sp, int units) {
       GameData.instance.setPourSpeed(sp);
       return GameScreenTiming.moveMs + GameScreenTiming.pourMsFor(units) + GameScreenTiming.backMs;
     }
 
-    expect(total(0, 1), 5400); // 12차: 물줄기를 한 번 더 느리게
-    expect(total(0, 4), 8250);
-    expect(GameScreenTiming.pourMsFor(1, 0), 3250);
-    expect(GameScreenTiming.pourMsFor(4, 0), 6100);
-    // 보통 = 9차의 느리게, 빠르게 = 9차의 보통
-    expect(total(1, 1), 820 + 1575 + 760);
-    expect(total(2, 1), 480 + 900 + 460);
+    expect(total(0, 1), 820 + 1575 + 760);
+    expect(total(0, 4), 820 + 3000 + 760);
+    expect(GameScreenTiming.pourMsFor(1, 0), 1575);
+    expect(GameScreenTiming.pourMsFor(4, 0), 3000);
+    // 13차: 보통 = 12차의 빠르게
+    expect(total(1, 1), 480 + 900 + 460);
+    expect(total(2, 1), 340 + 570 + 320);
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('처음 설치하면 붓기 속도 기본값은 느리게', () async {
+  test('처음 설치하면 붓기 속도 기본값은 보통 (12차의 빠르게)', () async {
     SharedPreferences.setMockInitialValues({});
     await GameData.instance.load();
-    expect(GameData.instance.pourSpeed, 0);
+    expect(GameData.instance.pourSpeed, 1);
   });
 
   test('한 판의 병이 늘어남: 레벨 46부터 11병, 71부터 12병, 모두 풀 수 있음', () {
