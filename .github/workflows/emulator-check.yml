@@ -7,6 +7,18 @@ on:
         description: Release tag of the APK to test
         required: true
         default: test-4
+      apk:
+        description: APK file name in the release
+        required: false
+        default: color_water_sort_test.apk
+      profile:
+        description: Emulator device profile (pixel_6 = 1080x2400, pixel_2 = 1080x1920 for store screenshots)
+        required: false
+        default: pixel_6
+      script:
+        description: Script in .github/scripts to run
+        required: false
+        default: emulator_play.sh
 
 permissions:
   contents: write
@@ -27,7 +39,7 @@ jobs:
       - name: Download APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p '*.apk' -O app.apk
+        run: gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p "${{ inputs.apk }}" -O app.apk
 
       - name: Install and launch on emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -36,10 +48,10 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: false
-          profile: pixel_6
+          profile: ${{ inputs.profile }}
           # 2026-12-17: the API 34 image started crashing the emulator a minute after launch (also with the #6 APK that passed earlier)
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash .github/scripts/emulator_play.sh
+          script: bash .github/scripts/${{ inputs.script }}
 
       - name: Attach screenshots to the release
         if: always()
@@ -47,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la *.png logcat.txt || true
-          gh release upload "${{ inputs.tag }}" -R "${{ github.repository }}" shot*.png logcat.txt --clobber || true
+          gh release upload "${{ inputs.tag }}" -R "${{ github.repository }}" *.png logcat.txt --clobber || true
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -55,4 +67,4 @@ jobs:
           name: emulator-result
           path: |
             logcat.txt
-            screen.png
+            *.png

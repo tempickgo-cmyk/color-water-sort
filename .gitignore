@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# 출시용 업로드 키와 비밀번호: 절대 저장소에 올리지 않음
+android/key.properties
+**/key.properties
+*.jks
+upload-keystore*

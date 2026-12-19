@@ -336,7 +336,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _fxTicker = createTicker(_onFxTick);
-    if (widget.adsEnabled) {
+    if (widget.adsEnabled && AdHelper.canRequest) {
       _banner = BannerAd(
         adUnitId: AdHelper.bannerAdUnitId,
         size: AdSize.banner,

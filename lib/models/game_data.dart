@@ -333,6 +333,23 @@ class GameData extends ChangeNotifier {
   bool _saveAgain = false;
 
   /// 저장이 겹치지 않도록 하나씩 (빠르게 여러 번 바뀌어도 마지막 값이 남음)
+  /// 스토어 스크린샷 전용 빌드(--dart-define=STORE_SHOTS=true)에서만 부름.
+  /// 처음 설치한 상태를 중반 진행 상태로 바꿔 화면이 풍성하게 보이게 함. 일반 빌드에서는 쓰이지 않음.
+  void prepareStoreShots() {
+    if (level > 1) return;
+    level = 22;
+    coins = 3260;
+    tutorialDone = true;
+    notifAsked = true;
+    dailyDate = _dateKey(now());
+    dailyStreak = 3;
+    ownedSkins = {...BottleSkin.values.take(9)};
+    treasures = 41;
+    treasureCounts = List.generate(treasureColors, (i) => 2 + (i * 3) % 5);
+    hintTokens = 3;
+    _changed();
+  }
+
   void _changed({bool notify = true}) {
     if (notify) notifyListeners();
     if (_saving != null) {

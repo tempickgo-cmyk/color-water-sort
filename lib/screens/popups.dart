@@ -60,6 +60,25 @@ class _SettingsDialog extends StatelessWidget {
                     }
                   }, 'set_notif'),
                   _speedRow(data),
+                  if (AdHelper.privacyOptionsRequired)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: GestureDetector(
+                        key: const ValueKey('set_privacy'),
+                        onTap: AdHelper.showPrivacyOptions,
+                        child: const Row(
+                          children: [
+                            Icon(Icons.privacy_tip_rounded, color: Colors.white70, size: 22),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text('개인정보 보호 옵션 (광고 동의)',
+                                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                            ),
+                            Icon(Icons.chevron_right_rounded, color: Colors.white54),
+                          ],
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 6),
                   Text(
                     '5레벨마다 스페셜 스테이지, 20레벨마다 보스 스테이지가 나와요.',

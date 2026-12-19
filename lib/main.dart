@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'models/game_data.dart';
 import 'screens/home_screen.dart';
 import 'utils/ad_helper.dart';
@@ -12,14 +11,18 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await GameData.instance.load();
-  // 광고·사운드는 실패해도 게임은 계속 실행되게 기다리지 않고 시작
-  unawaited(MobileAds.instance.initialize().catchError((_) => InitializationStatus({})));
+  // 스토어 스크린샷 전용 빌드: 광고 없이, 중반 진행 상태로 시작
+  if (_storeShots) GameData.instance.prepareStoreShots();
   unawaited(SoundManager.init());
   // 알림 시각 맞추기 (앱을 열 때와 다시 돌아올 때마다)
   unawaited(NotificationService.reschedule());
   WidgetsBinding.instance.addObserver(_ResumeWatcher());
-  runApp(const ColorWaterSortApp());
+  runApp(const ColorWaterSortApp(adsEnabled: !_storeShots));
+  // 광고 동의(필요한 지역만) 뒤 광고 SDK 시작. 실패해도 게임은 계속 실행
+  if (!_storeShots) unawaited(AdHelper.initWithConsent());
 }
+
+const _storeShots = bool.fromEnvironment('STORE_SHOTS');
 
 class _ResumeWatcher with WidgetsBindingObserver {
   @override

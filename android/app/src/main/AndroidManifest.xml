@@ -49,11 +49,11 @@
             </intent-filter>
         </receiver>
 
-        <!-- AdMob 테스트 앱 ID. 이 값이 없으면 광고 SDK가 앱 시작 때 앱을 강제 종료함.
-             출시 전 본인 애드몹 앱 ID(~ 포함)로 교체 -->
+        <!-- AdMob 앱 ID. 이 값이 없으면 광고 SDK가 앱 시작 때 앱을 강제 종료함.
+             값은 app/build.gradle.kts 의 admobAppId (기본은 구글 테스트 앱 ID, 출시 땐 빌드 때 실제 ID 전달) -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713"/>
+            android:value="${admobAppId}"/>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

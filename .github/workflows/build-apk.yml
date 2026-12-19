@@ -40,16 +40,36 @@ jobs:
       - name: Rename APK
         run: cp build/app/outputs/flutter-apk/app-release.apk color_water_sort_test.apk
 
+      # 출시용 AAB: 여기서는 서명하지 않음. 업로드 키는 저장소·GitHub 에 두지 않고 따로 보관한 키로 서명
+      - name: Build release AAB (unsigned)
+        env:
+          UNSIGNED_RELEASE: 'true'
+          ADMOB_APP_ID: ${{ vars.ADMOB_APP_ID }}
+        run: |
+          flutter build appbundle --release \
+            --dart-define=ADMOB_BANNER_ID=${{ vars.ADMOB_BANNER_ID || 'ca-app-pub-3940256099942544/6300978111' }} \
+            --dart-define=ADMOB_INTERSTITIAL_ID=${{ vars.ADMOB_INTERSTITIAL_ID || 'ca-app-pub-3940256099942544/1033173712' }} \
+            --dart-define=ADMOB_REWARDED_ID=${{ vars.ADMOB_REWARDED_ID || 'ca-app-pub-3940256099942544/5224354917' }}
+          cp build/app/outputs/bundle/release/app-release.aab color_water_sort_unsigned.aab
+
+      # 스토어 스크린샷 전용 APK (광고 없음, 22레벨 진행 상태로 시작). 배포용 아님
+      - name: Build store screenshot APK
+        run: |
+          flutter build apk --release --dart-define=STORE_SHOTS=true
+          cp build/app/outputs/flutter-apk/app-release.apk color_water_sort_store_shots.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: color_water_sort_test
-          path: color_water_sort_test.apk
+          path: |
+            color_water_sort_test.apk
+            color_water_sort_unsigned.aab
 
       - name: Publish to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "test-${{ github.run_number }}" color_water_sort_test.apk \
+          gh release create "test-${{ github.run_number }}" color_water_sort_test.apk color_water_sort_unsigned.aab color_water_sort_store_shots.apk \
             --title "테스트 APK #${{ github.run_number }}" \
-            --notes "휴대폰에서 아래 color_water_sort_test.apk 를 눌러 받은 뒤 설치하세요. 테스트 광고가 표시되는 테스트 빌드입니다." \
+            --notes "휴대폰에서 아래 color_water_sort_test.apk 를 눌러 받은 뒤 설치하세요. 테스트 광고가 표시되는 테스트 빌드입니다. (unsigned.aab 는 서명 전 출시용 파일, store_shots.apk 는 스크린샷 전용)" \
             --prerelease
