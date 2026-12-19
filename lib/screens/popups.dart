@@ -60,6 +60,28 @@ class _SettingsDialog extends StatelessWidget {
                     }
                   }, 'set_notif'),
                   _speedRow(data),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: GestureDetector(
+                      key: const ValueKey('set_privacy_policy'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => showPrivacyPolicy(context),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(Icons.description_rounded, color: Colors.white70, size: 22),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text('개인정보처리방침',
+                                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                            ),
+                            Icon(Icons.chevron_right_rounded, color: Colors.white54),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                   if (AdHelper.privacyOptionsRequired)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -320,4 +342,29 @@ class _DailyDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 앱 안에서 보는 개인정보처리방침 (스토어 등록정보의 웹 페이지와 같은 내용)
+const String privacyPolicyText = '''
+「컬러 워터 소트」에는 회원가입·로그인이 없고 개발자가 운영하는 서버도 없어요. 레벨, 코인, 보물, 설정 같은 게임 기록은 이 기기 안에만 저장되고 개발자에게 전송되지 않아요. 앱을 지우면 함께 지워져요.
+
+광고: 이 앱은 Google AdMob으로 광고를 보여 줘요. AdMob은 광고 제공, 성과 측정, 부정 사용 방지를 위해 광고 ID·앱 세트 ID 같은 기기 식별자, IP 주소와 이를 통한 대략적인 위치, 광고 보기·누르기 같은 앱 사용 정보, 비정상 종료 기록 같은 진단 정보를 수집할 수 있어요. 이 정보는 암호화되어 전송되며 Google 개인정보처리방침(policies.google.com/privacy)에 따라 처리돼요.
+
+유럽경제지역·영국·스위스 등에서는 처음 실행할 때 동의 화면이 나오고, 설정의 '개인정보 보호 옵션'에서 언제든 바꿀 수 있어요. 휴대폰의 [설정 > Google > 광고]에서 광고 ID를 재설정하거나 삭제할 수 있어요.
+
+알림: 오늘의 도전과 무료 룰렛 알림은 기기 안에서만 예약되며 정보를 보내지 않아요. 설정에서 끌 수 있어요.
+
+이 앱은 만 13세 미만 아동을 주 대상으로 하지 않아요. 문의는 Google Play 스토어 앱 페이지의 개발자 연락처로 보내 주세요.
+''';
+
+Future<void> showPrivacyPolicy(BuildContext context) {
+  return showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      key: const ValueKey('privacy_policy_dialog'),
+      title: const Text('개인정보처리방침'),
+      content: const SingleChildScrollView(child: Text(privacyPolicyText, style: TextStyle(height: 1.5))),
+      actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('닫기'))],
+    ),
+  );
 }
